@@ -14,6 +14,8 @@ import type {
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
 type DataPacket =
@@ -113,6 +115,9 @@ export function useOmegleMatch() {
   const matchChannelRef = useRef<RealtimeChannel | null>(null);
   const signalChannelRef = useRef<RealtimeChannel | null>(null);
   const heartbeatTimerRef = useRef<number | null>(null);
+  const matchPollTimerRef = useRef<number | null>(null);
+  const signalPollTimerRef = useRef<number | null>(null);
+  const disconnectGraceTimerRef = useRef<number | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
   const processedSignalsRef = useRef<Set<number>>(new Set());
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
@@ -376,12 +381,24 @@ export function useOmegleMatch() {
       window.clearInterval(heartbeatTimerRef.current);
       heartbeatTimerRef.current = null;
     }
+    if (matchPollTimerRef.current !== null) {
+      window.clearInterval(matchPollTimerRef.current);
+      matchPollTimerRef.current = null;
+    }
   }, []);
 
   const cleanupPeerOnly = useCallback(() => {
     if (typingTimeoutRef.current !== null) {
       window.clearTimeout(typingTimeoutRef.current);
       typingTimeoutRef.current = null;
+    }
+    if (signalPollTimerRef.current !== null) {
+      window.clearInterval(signalPollTimerRef.current);
+      signalPollTimerRef.current = null;
+    }
+    if (disconnectGraceTimerRef.current !== null) {
+      window.clearTimeout(disconnectGraceTimerRef.current);
+      disconnectGraceTimerRef.current = null;
     }
     setStrangerTyping(false);
 
@@ -630,6 +647,14 @@ export function useOmegleMatch() {
       pc.onconnectionstatechange = () => {
         const state = pc.connectionState;
         if (state === 'connected') {
+          if (disconnectGraceTimerRef.current !== null) {
+            window.clearTimeout(disconnectGraceTimerRef.current);
+            disconnectGraceTimerRef.current = null;
+          }
+          if (signalPollTimerRef.current !== null) {
+            window.clearInterval(signalPollTimerRef.current);
+            signalPollTimerRef.current = null;
+          }
           setPhase('connected');
           setConnectionInfo('Live');
           if (!markedConnectedRef.current) {
@@ -641,7 +666,27 @@ export function useOmegleMatch() {
             void supabase.removeChannel(signalChannelRef.current);
             signalChannelRef.current = null;
           }
-        } else if (state === 'failed' || state === 'disconnected' || state === 'closed') {
+        } else if (state === 'disconnected') {
+          // Brief ICE disconnects often self-recover; only end after 6s grace period
+          if (disconnectGraceTimerRef.current === null) {
+            disconnectGraceTimerRef.current = window.setTimeout(() => {
+              disconnectGraceTimerRef.current = null;
+              if (
+                pcRef.current === pc &&
+                pc.connectionState === 'disconnected' &&
+                activeMatchRef.current?.id === match.id &&
+                phaseRef.current !== 'ended' &&
+                phaseRef.current !== 'idle'
+              ) {
+                setPhase('ended');
+                setConnectionInfo('Disconnected');
+                appendMessage('system', 'Connection lost with stranger.');
+                cleanupPeerOnly();
+                void supabase.rpc('end_match', { p_match_id: match.id });
+              }
+            }, 6000);
+          }
+        } else if (state === 'failed' || state === 'closed') {
           if (
             activeMatchRef.current?.id === match.id &&
             phaseRef.current !== 'ended' &&
@@ -666,7 +711,46 @@ export function useOmegleMatch() {
         };
       }
 
-      // Subscribe to signaling inserts BEFORE fetching existing signals to avoid gaps
+      const fetchAndProcessSignals = async () => {
+        if (pcRef.current !== pc || activeMatchRef.current?.id !== match.id) return;
+        const { data: existing } = await supabase
+          .from('webrtc_signals')
+          .select('*')
+          .eq('match_id', match.id)
+          .order('id', { ascending: true });
+
+        if (existing) {
+          for (const row of existing as WebRtcSignalRow[]) {
+            await handleSignalRow(row, match, uid);
+          }
+        }
+      };
+
+      let handshakeStarted = false;
+      const beginHandshake = async () => {
+        if (handshakeStarted) return;
+        handshakeStarted = true;
+        await fetchAndProcessSignals();
+        if (
+          isCaller &&
+          pcRef.current === pc &&
+          pc.signalingState === 'stable' &&
+          !pc.localDescription
+        ) {
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          await sendSignal(match.id, 'offer', {
+            type: offer.type,
+            sdp: offer.sdp,
+          });
+        }
+      };
+
+      // Subscribe to signaling inserts, and also fallback-kickoff after 1.2s so slow Realtime never stalls handshake
+      const fallbackKickoff = window.setTimeout(() => {
+        void beginHandshake();
+      }, 1200);
+
       const sigChannel = supabase
         .channel(`signals:${match.id}`)
         .on(
@@ -685,32 +769,29 @@ export function useOmegleMatch() {
             );
           }
         )
-        .subscribe(async (status) => {
-          if (status !== 'SUBSCRIBED') return;
-
-          const { data: existing } = await supabase
-            .from('webrtc_signals')
-            .select('*')
-            .eq('match_id', match.id)
-            .order('id', { ascending: true });
-
-          if (existing) {
-            for (const row of existing as WebRtcSignalRow[]) {
-              await handleSignalRow(row, match, uid);
-            }
-          }
-
-          if (isCaller && pc.signalingState === 'stable' && !pc.localDescription) {
-            const offer = await pc.createOffer();
-            await pc.setLocalDescription(offer);
-            await sendSignal(match.id, 'offer', {
-              type: offer.type,
-              sdp: offer.sdp,
-            });
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            window.clearTimeout(fallbackKickoff);
+            void beginHandshake();
           }
         });
 
       signalChannelRef.current = sigChannel;
+
+      // Poll signals every 1.5s while connecting so handshake succeeds even if Realtime misses an event
+      signalPollTimerRef.current = window.setInterval(() => {
+        if (
+          phaseRef.current !== 'connecting' ||
+          activeMatchRef.current?.id !== match.id
+        ) {
+          if (signalPollTimerRef.current !== null) {
+            window.clearInterval(signalPollTimerRef.current);
+            signalPollTimerRef.current = null;
+          }
+          return;
+        }
+        void fetchAndProcessSignals();
+      }, 1500);
     },
     [
       appendMessage,
@@ -724,7 +805,7 @@ export function useOmegleMatch() {
   );
 
   const subscribeToMatchEvents = useCallback(
-    (uid: string) => {
+    (uid: string): Promise<void> => {
       if (matchChannelRef.current) {
         void supabase.removeChannel(matchChannelRef.current);
       }
@@ -773,41 +854,61 @@ export function useOmegleMatch() {
         }
       };
 
-      const ch = supabase
-        .channel(`matches:${uid}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'matches',
-            filter: `user1_id=eq.${uid}`,
-          },
-          (payload) =>
-            handleMatchPayload(
-              payload.eventType,
-              payload.new as Partial<MatchRow> | null,
-              payload.old as Partial<MatchRow> | null
-            )
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'matches',
-            filter: `user2_id=eq.${uid}`,
-          },
-          (payload) =>
-            handleMatchPayload(
-              payload.eventType,
-              payload.new as Partial<MatchRow> | null,
-              payload.old as Partial<MatchRow> | null
-            )
-        )
-        .subscribe();
+      return new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
 
-      matchChannelRef.current = ch;
+        const timeout = window.setTimeout(finish, 1500);
+
+        const ch = supabase
+          .channel(`matches:${uid}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'matches',
+              filter: `user1_id=eq.${uid}`,
+            },
+            (payload) =>
+              handleMatchPayload(
+                payload.eventType,
+                payload.new as Partial<MatchRow> | null,
+                payload.old as Partial<MatchRow> | null
+              )
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'matches',
+              filter: `user2_id=eq.${uid}`,
+            },
+            (payload) =>
+              handleMatchPayload(
+                payload.eventType,
+                payload.new as Partial<MatchRow> | null,
+                payload.old as Partial<MatchRow> | null
+              )
+          )
+          .subscribe((status) => {
+            if (
+              status === 'SUBSCRIBED' ||
+              status === 'CHANNEL_ERROR' ||
+              status === 'TIMED_OUT'
+            ) {
+              window.clearTimeout(timeout);
+              finish();
+            }
+          });
+
+        matchChannelRef.current = ch;
+      });
     },
     [appendMessage, cleanupPeerOnly, startWebRtcForMatch]
   );
@@ -836,7 +937,7 @@ export function useOmegleMatch() {
       setPhase('searching');
       setConnectionInfo('Searching...');
 
-      subscribeToMatchEvents(uid);
+      await subscribeToMatchEvents(uid);
 
       const { data, error } = await supabase.rpc('find_match', {
         p_interests: interests,
@@ -857,21 +958,74 @@ export function useOmegleMatch() {
         return;
       }
 
+      // Fast 2.5s recovery poll in case Realtime INSERT is missed or user fell out of queue
+      let checkingMatch = false;
+      matchPollTimerRef.current = window.setInterval(() => {
+        if (phaseRef.current !== 'searching' || checkingMatch) return;
+        if (!navigator.onLine) return;
+        checkingMatch = true;
+
+        void (async () => {
+          try {
+            const { data: activeRow } = await supabase
+              .from('matches')
+              .select('*')
+              .neq('status', 'ended')
+              .order('id', { ascending: false })
+              .limit(1)
+              .maybeSingle();
+
+            if (activeRow && phaseRef.current === 'searching') {
+              await startWebRtcForMatch(activeRow as MatchRow, uid);
+            }
+          } finally {
+            checkingMatch = false;
+          }
+        })();
+      }, 2500);
+
       heartbeatTimerRef.current = window.setInterval(() => {
         if (phaseRef.current !== 'searching') return;
         if (!navigator.onLine) {
           setConnectionInfo('Offline — waiting...');
           return;
         }
-        void supabase.rpc('heartbeat_queue').then(({ error: hbErr }) => {
-          if (phaseRef.current !== 'searching') return;
-          if (hbErr) {
-            setConnectionInfo('Slow network — retrying...');
-          } else {
+        void supabase
+          .rpc('heartbeat_queue')
+          .then(async ({ data: stillQueued, error: hbErr }) => {
+            if (phaseRef.current !== 'searching') return;
+            if (hbErr) {
+              setConnectionInfo('Slow network — retrying...');
+              return;
+            }
+            if (stillQueued === false) {
+              // Either matched while Realtime missed event, or queue entry expired; recover immediately
+              const { data: activeRow } = await supabase
+                .from('matches')
+                .select('*')
+                .neq('status', 'ended')
+                .order('id', { ascending: false })
+                .limit(1)
+                .maybeSingle();
+
+              if (activeRow && phaseRef.current === 'searching') {
+                await startWebRtcForMatch(activeRow as MatchRow, uid);
+                return;
+              }
+
+              const { data: retryRows } = await supabase.rpc('find_match', {
+                p_interests: interests,
+                p_strict_interests: strictInterests,
+              });
+              const matched = (retryRows ?? []) as MatchRow[];
+              if (matched.length > 0 && phaseRef.current === 'searching') {
+                await startWebRtcForMatch(matched[0], uid);
+              }
+              return;
+            }
             setConnectionInfo('Searching...');
-          }
-        });
-      }, 15000);
+          });
+      }, 10000);
     },
     [
       cleanupChannels,
