@@ -405,99 +405,120 @@ export default function App() {
           isChatOpen ? 'hidden lg:flex' : 'flex'
         }`}
       >
-        <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-slate-900/12 bg-white/85 px-2 py-2 shadow-xl shadow-slate-900/8 backdrop-blur-2xl sm:gap-3 sm:rounded-3xl sm:px-5 sm:py-3 dark:border-white/12 dark:bg-slate-900/80 dark:shadow-black/50">
-          {/* Interests Drawer Button */}
-          <button
-            type="button"
-            onClick={() => setShowInterests((v) => !v)}
-            className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-xs font-semibold transition active:scale-95 sm:h-12 sm:gap-2 sm:rounded-2xl sm:px-5 sm:text-sm ${
-              showInterests || interests.length > 0
-                ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-700 dark:text-cyan-200'
-                : 'border-slate-900/10 bg-slate-100/90 text-slate-800 hover:bg-slate-200 dark:border-white/10 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700'
-            }`}
-          >
-            <Tags className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
-            <span>Interests</span>
-            {interests.length > 0 && (
-              <span className="rounded-full bg-cyan-500 px-1.5 py-0.5 text-[10px] font-bold text-white sm:px-2 sm:text-[11px]">
-                {interests.length}
-              </span>
-            )}
-          </button>
-
-          {/* Chat Toggle Button */}
-          <button
-            type="button"
-            onClick={toggleChat}
-            className={`relative inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-xs font-semibold transition active:scale-95 sm:h-12 sm:gap-2 sm:rounded-2xl sm:px-5 sm:text-sm ${
-              isChatOpen
-                ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200'
-                : 'border-slate-900/10 bg-slate-100/90 text-slate-800 hover:bg-slate-200 dark:border-white/10 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700'
-            }`}
-          >
-            <MessageCircle className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
-            <span className="sm:hidden">{isChatOpen ? 'Hide' : 'Chat'}</span>
-            <span className="hidden sm:inline">
-              {isChatOpen ? 'Hide Chat' : 'Chat'}
-            </span>
-            {!isChatOpen && unreadCount > 0 && (
-              <span className="bg-prism-gradient inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white sm:h-5 sm:min-w-5 sm:px-1.5 sm:text-[11px]">
-                {unreadCount}
-              </span>
-            )}
-            {!isChatOpen && strangerTyping && (
-              <span className="h-2 w-2 animate-ping rounded-full bg-cyan-400 sm:h-2.5 sm:w-2.5" />
-            )}
-          </button>
-
-          {isBusy && (
+        <div className="flex max-w-full items-center gap-2 rounded-2xl border border-slate-900/12 bg-white/85 px-2.5 py-2 shadow-xl shadow-slate-900/8 backdrop-blur-2xl sm:gap-3 sm:rounded-3xl sm:px-5 sm:py-3 dark:border-white/12 dark:bg-slate-900/80 dark:shadow-black/50">
+          {/* Left Zone: Preferences & Chat */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5">
             <button
               type="button"
-              onClick={() => void stopAll()}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 text-xs font-bold text-rose-600 transition hover:bg-rose-500/20 active:scale-95 sm:h-12 sm:gap-2 sm:rounded-2xl sm:px-5 sm:text-sm dark:text-rose-300"
+              onClick={() => setShowInterests((v) => !v)}
+              className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-xs font-semibold transition active:scale-95 sm:h-12 sm:gap-2 sm:rounded-2xl sm:px-5 sm:text-sm ${
+                showInterests || interests.length > 0
+                  ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-700 dark:text-cyan-200'
+                  : 'border-slate-900/10 bg-slate-100/90 text-slate-800 hover:bg-slate-200 dark:border-white/10 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700'
+              }`}
             >
-              <Square className="h-3.5 w-3.5 fill-current sm:h-4 sm:w-4" />
-              <span>Stop</span>
+              <Tags className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+              <span className={isBusy ? 'hidden sm:inline' : 'inline'}>
+                Interests
+              </span>
+              {interests.length > 0 && (
+                <span className="rounded-full bg-cyan-500 px-1.5 py-0.5 text-[10px] font-bold text-white sm:px-2 sm:text-[11px]">
+                  {interests.length}
+                </span>
+              )}
             </button>
-          )}
 
-          <button
-            type="button"
-            disabled={
-              !authReady ||
-              anonymousAuthDisabled ||
-              !networkMetrics.isOnline ||
-              !mediaReady ||
-              phase === 'searching'
-            }
-            onClick={handlePrimaryAction}
-            className="bg-prism-gradient bg-prism-gradient-hover inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-xs font-bold text-white shadow-lg shadow-cyan-500/25 transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-12 sm:gap-2.5 sm:rounded-2xl sm:px-8 sm:text-base"
-          >
-            {phase === 'idle' && (
-              <>
-                <Play className="h-4 w-4 fill-current sm:h-[18px] sm:w-[18px]" />
-                <span>Start Matching</span>
-              </>
-            )}
-            {phase === 'searching' && (
-              <>
+            <button
+              type="button"
+              onClick={toggleChat}
+              className={`relative inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-xs font-semibold transition active:scale-95 sm:h-12 sm:gap-2 sm:rounded-2xl sm:px-5 sm:text-sm ${
+                isChatOpen
+                  ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200'
+                  : 'border-slate-900/10 bg-slate-100/90 text-slate-800 hover:bg-slate-200 dark:border-white/10 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700'
+              }`}
+            >
+              <MessageCircle className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+              <span className="sm:hidden">{isChatOpen ? 'Hide' : 'Chat'}</span>
+              <span className="hidden sm:inline">
+                {isChatOpen ? 'Hide Chat' : 'Chat'}
+              </span>
+              {!isChatOpen && unreadCount > 0 && (
+                <span className="bg-prism-gradient inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white sm:h-5 sm:min-w-5 sm:px-1.5 sm:text-[11px]">
+                  {unreadCount}
+                </span>
+              )}
+              {!isChatOpen && strangerTyping && (
+                <span className="h-2 w-2 animate-ping rounded-full bg-cyan-400 sm:h-2.5 sm:w-2.5" />
+              )}
+            </button>
+          </div>
+
+          {/* Visual Separator keeping Chat away from Stop/Match controls */}
+          <div
+            aria-hidden="true"
+            className="h-6 w-px shrink-0 bg-slate-900/12 sm:h-7 dark:bg-white/12"
+          />
+
+          {/* Right Zone: Primary Match / Next Action, then Stop on far right */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5">
+            {phase === 'searching' ? (
+              <button
+                type="button"
+                onClick={() => void stopAll()}
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-500/35 bg-rose-500/12 px-3.5 text-xs font-bold text-rose-600 transition hover:bg-rose-500/20 active:scale-95 sm:h-12 sm:gap-2 sm:rounded-2xl sm:px-6 sm:text-sm dark:text-rose-300"
+              >
                 <RefreshCw className="h-4 w-4 animate-spin sm:h-[18px] sm:w-[18px]" />
-                <span>Searching...</span>
-              </>
-            )}
-            {(phase === 'connecting' ||
-              phase === 'connected' ||
-              phase === 'ended') && (
+                <span className="sm:hidden">Cancel</span>
+                <span className="hidden sm:inline">Cancel Search</span>
+              </button>
+            ) : (
               <>
-                <SkipForward className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
-                <span className="sm:hidden">Next</span>
-                <span className="hidden sm:inline">Next Stranger</span>
-                <kbd className="font-mono-tech ml-1 hidden rounded-md bg-black/25 px-2 py-0.5 text-[11px] font-semibold sm:inline-block">
-                  Esc
-                </kbd>
+                <button
+                  type="button"
+                  disabled={
+                    !authReady ||
+                    anonymousAuthDisabled ||
+                    !networkMetrics.isOnline ||
+                    !mediaReady
+                  }
+                  onClick={handlePrimaryAction}
+                  className="bg-prism-gradient bg-prism-gradient-hover inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 text-xs font-bold text-white shadow-lg shadow-cyan-500/25 transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-12 sm:gap-2.5 sm:rounded-2xl sm:px-8 sm:text-base"
+                >
+                  {phase === 'idle' && (
+                    <>
+                      <Play className="h-4 w-4 fill-current sm:h-[18px] sm:w-[18px]" />
+                      <span>Start Matching</span>
+                    </>
+                  )}
+                  {(phase === 'connecting' ||
+                    phase === 'connected' ||
+                    phase === 'ended') && (
+                    <>
+                      <SkipForward className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+                      <span className="sm:hidden">Next</span>
+                      <span className="hidden sm:inline">Next Stranger</span>
+                      <kbd className="font-mono-tech ml-1 hidden rounded-md bg-black/25 px-2 py-0.5 text-[11px] font-semibold sm:inline-block">
+                        Esc
+                      </kbd>
+                    </>
+                  )}
+                </button>
+
+                {isBusy && (
+                  <button
+                    type="button"
+                    onClick={() => void stopAll()}
+                    aria-label="Stop call"
+                    title="Stop call"
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 text-xs font-bold text-rose-600 transition hover:bg-rose-500/20 active:scale-95 sm:h-12 sm:gap-2 sm:rounded-2xl sm:px-4 sm:text-sm dark:text-rose-300"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current sm:h-4 sm:w-4" />
+                    <span className="hidden sm:inline">Stop</span>
+                  </button>
+                )}
               </>
             )}
-          </button>
+          </div>
         </div>
       </footer>
 
