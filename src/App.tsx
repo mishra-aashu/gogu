@@ -422,9 +422,9 @@ export default function App() {
           isChatOpen ? 'hidden lg:flex' : 'flex'
         }`}
       >
-        <div className="flex max-w-full items-center gap-2 rounded-2xl border border-slate-900/12 bg-white/85 px-2.5 py-2 shadow-xl shadow-slate-900/8 backdrop-blur-2xl sm:gap-3 sm:rounded-3xl sm:px-5 sm:py-3 dark:border-white/12 dark:bg-slate-900/80 dark:shadow-black/50">
+        <div className="flex w-full max-w-full items-center justify-between gap-2 rounded-2xl border border-slate-900/12 bg-white/85 px-2 py-2 shadow-xl shadow-slate-900/8 backdrop-blur-2xl sm:w-auto sm:justify-center sm:gap-3 sm:rounded-3xl sm:px-5 sm:py-3 dark:border-white/12 dark:bg-slate-900/80 dark:shadow-black/50">
           {/* Left Zone: Preferences & Chat */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
             <button
               type="button"
               onClick={() => setShowInterests((v) => !v)}
@@ -435,7 +435,11 @@ export default function App() {
               }`}
             >
               <Tags className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
-              <span className={isBusy ? 'hidden sm:inline' : 'inline'}>
+              <span
+                className={
+                  isBusy ? 'hidden sm:inline' : 'hidden min-[350px]:inline'
+                }
+              >
                 Interests
               </span>
               {interests.length > 0 && (
@@ -501,12 +505,15 @@ export default function App() {
                     !mediaReady
                   }
                   onClick={handlePrimaryAction}
-                  className="bg-prism-gradient bg-prism-gradient-hover inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 text-xs font-bold text-white shadow-lg shadow-cyan-500/25 transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-12 sm:gap-2.5 sm:rounded-2xl sm:px-8 sm:text-base"
+                  className="bg-prism-gradient bg-prism-gradient-hover inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-xs font-bold text-white shadow-lg shadow-cyan-500/25 transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-12 sm:gap-2.5 sm:rounded-2xl sm:px-8 sm:text-base"
                 >
                   {phase === 'idle' && (
                     <>
                       <Play className="h-4 w-4 fill-current sm:h-[18px] sm:w-[18px]" />
-                      <span>Start Matching</span>
+                      <span className="min-[420px]:hidden">Start</span>
+                      <span className="hidden min-[420px]:inline">
+                        Start Matching
+                      </span>
                     </>
                   )}
                   {(phase === 'connecting' ||
