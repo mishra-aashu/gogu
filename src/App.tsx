@@ -142,7 +142,10 @@ export default function App() {
   const toggleChat = () => {
     setIsChatOpen((open) => {
       const next = !open;
-      if (next) setUnreadCount(0);
+      if (next) {
+        setUnreadCount(0);
+        setShowInterests(false);
+      }
       return next;
     });
   };
@@ -303,9 +306,19 @@ export default function App() {
       )}
 
       {/* Main Content: Full-Width Side-by-Side Videos + Optional Toggleable Chat */}
-      <main className="relative z-10 flex min-h-0 w-full flex-1 items-center gap-3 overflow-hidden px-3 pb-2 sm:px-5 lg:px-7">
-        {/* Side-by-Side Equal Video Stage */}
-        <section className="grid h-full min-h-0 flex-1 grid-cols-1 grid-rows-2 place-items-center gap-2.5 sm:gap-3 md:grid-cols-2 md:grid-rows-1">
+      <main
+        className={`relative z-10 flex min-h-0 w-full flex-1 gap-2.5 overflow-hidden px-3 pb-2 sm:gap-3 sm:px-5 lg:items-center lg:px-7 ${
+          isChatOpen ? 'flex-col lg:flex-row' : 'items-center'
+        }`}
+      >
+        {/* Side-by-Side Equal Video Stage (On mobile with Chat open: Stranger stays compact on top) */}
+        <section
+          className={
+            isChatOpen
+              ? 'shrink-0 lg:grid lg:h-full lg:min-h-0 lg:flex-1 lg:grid-cols-2 lg:grid-rows-1 lg:place-items-center lg:gap-3'
+              : 'grid h-full min-h-0 flex-1 grid-cols-1 grid-rows-2 place-items-center gap-2.5 sm:gap-3 md:grid-cols-2 md:grid-rows-1'
+          }
+        >
           <VideoTile
             stream={remoteStream}
             countryCode={strangerProfile?.countryCode}
@@ -337,7 +350,7 @@ export default function App() {
             matchedInterests={activeMatch?.matched_interests ?? []}
             className={
               isChatOpen
-                ? 'aspect-[4/3] max-h-full w-full lg:h-auto'
+                ? 'h-[34dvh] min-h-[170px] max-h-[240px] w-full lg:aspect-[4/3] lg:h-auto lg:max-h-full'
                 : 'h-full min-h-0 w-full'
             }
           />
@@ -352,15 +365,15 @@ export default function App() {
             onRequestMedia={() => void requestMedia()}
             className={
               isChatOpen
-                ? 'aspect-[4/3] max-h-full w-full lg:h-auto'
+                ? 'hidden lg:flex lg:aspect-[4/3] lg:h-auto lg:max-h-full lg:w-full'
                 : 'h-full min-h-0 w-full'
             }
           />
         </section>
 
-        {/* Toggleable Live Chat Drawer (Closed by default; opens on click) */}
+        {/* Toggleable Live Chat Drawer (Closed by default; opens below Stranger on mobile, right side on desktop) */}
         {isChatOpen && (
-          <div className="absolute inset-x-3 top-0 bottom-2 z-30 sm:inset-x-5 lg:static lg:inset-auto lg:h-full lg:w-[340px] xl:w-[380px] lg:shrink-0">
+          <div className="min-h-0 w-full flex-1 lg:h-full lg:w-[340px] lg:flex-none xl:w-[380px]">
             <ChatPanel
               phase={phase}
               messages={messages}
@@ -386,8 +399,12 @@ export default function App() {
         </div>
       )}
 
-      {/* Always-Visible Centered Tactile Bottom Control Dock */}
-      <footer className="relative z-20 flex w-full shrink-0 justify-center px-2.5 pb-2.5 sm:px-5 sm:pb-3 lg:px-7">
+      {/* Bottom Control Dock (Hidden on mobile while Chat is open so Chat fills cleanly) */}
+      <footer
+        className={`relative z-20 w-full shrink-0 justify-center px-2.5 pb-2.5 sm:px-5 sm:pb-3 lg:px-7 ${
+          isChatOpen ? 'hidden lg:flex' : 'flex'
+        }`}
+      >
         <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-slate-900/12 bg-white/85 px-2 py-2 shadow-xl shadow-slate-900/8 backdrop-blur-2xl sm:gap-3 sm:rounded-3xl sm:px-5 sm:py-3 dark:border-white/12 dark:bg-slate-900/80 dark:shadow-black/50">
           {/* Interests Drawer Button */}
           <button

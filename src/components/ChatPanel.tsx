@@ -67,7 +67,7 @@ export function ChatPanel({
   return (
     <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-3xl border border-slate-900/12 bg-white/95 shadow-2xl shadow-slate-900/10 backdrop-blur-2xl transition-colors dark:border-white/12 dark:bg-slate-900/95 dark:shadow-black/60">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-900/8 px-4 py-3 dark:border-white/10">
+      <div className="flex shrink-0 items-center justify-between border-b border-slate-900/8 px-4 py-2.5 sm:py-3 dark:border-white/10">
         <div>
           <h2 className="font-display text-sm font-bold tracking-tight text-slate-900 dark:text-white">
             Live Chat
@@ -96,7 +96,7 @@ export function ChatPanel({
       {/* Messages */}
       <div
         ref={scrollRef}
-        className="custom-scroll flex-1 space-y-2.5 overflow-y-auto p-4"
+        className="custom-scroll min-h-0 flex-1 touch-pan-y space-y-2.5 overflow-y-auto overscroll-contain p-3.5 sm:p-4"
       >
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center">
@@ -160,7 +160,7 @@ export function ChatPanel({
 
       {/* Quick Icebreakers when connected & chat is fresh */}
       {canChat && messages.filter((m) => m.sender !== 'system').length === 0 && (
-        <div className="flex flex-wrap gap-1.5 border-t border-slate-900/6 px-3.5 pt-2.5 dark:border-white/8">
+        <div className="flex shrink-0 flex-wrap gap-1.5 border-t border-slate-900/6 px-3.5 pt-2.5 dark:border-white/8">
           {ICEBREAKERS.map((starter) => (
             <button
               key={starter}
@@ -177,7 +177,7 @@ export function ChatPanel({
       {/* Composer */}
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-2 border-t border-slate-900/8 p-3 dark:border-white/10"
+        className="flex shrink-0 items-center gap-2 border-t border-slate-900/8 p-2.5 sm:p-3 dark:border-white/10"
       >
         <input
           type="text"
