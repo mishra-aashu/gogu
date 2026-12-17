@@ -17,6 +17,7 @@ interface VideoTileProps {
   label: string;
   countryCode?: string | null;
   phase?: SessionPhase;
+  connectionInfo?: string;
   isHero?: boolean;
   mediaReady?: boolean;
   onRequestMedia?: () => void;
@@ -31,6 +32,7 @@ export function VideoTile({
   label,
   countryCode,
   phase,
+  connectionInfo,
   isHero = false,
   mediaReady = true,
   onRequestMedia,
@@ -118,13 +120,15 @@ export function VideoTile({
 
                 <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">
                   {phase === 'searching' &&
-                    'Looking for an available person right now.'}
+                    (connectionInfo?.includes('Finding next')
+                      ? 'Previous chat ended — finding someone new right now.'
+                      : 'Looking for an available person right now.')}
                   {phase === 'connecting' &&
                     'Setting up your private live call...'}
                   {phase === 'connected' &&
                     'Live connection active — video stream loading.'}
                   {phase === 'ended' &&
-                    'Hit Next Stranger to meet someone else right away.'}
+                    'Check your camera, microphone, and internet, then hit Next Stranger.'}
                 </p>
               </div>
             )

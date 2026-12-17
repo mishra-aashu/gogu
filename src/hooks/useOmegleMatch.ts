@@ -203,6 +203,21 @@ export function useOmegleMatch() {
   const signalPollTimerRef = useRef<number | null>(null);
   const disconnectGraceTimerRef = useRef<number | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
+  const autoNextTimerRef = useRef<number | null>(null);
+  const autoNextTriggeredMatchIdRef = useRef<number | null>(null);
+  const isStoppingRef = useRef<boolean>(false);
+  const lastSearchPrefsRef = useRef<{
+    interests: string[];
+    strictInterests: boolean;
+  }>({ interests: [], strictInterests: false });
+  const startSearchRef = useRef<
+    | ((
+        interests: string[],
+        strictInterests: boolean,
+        options?: { preserveMessages?: boolean }
+      ) => Promise<void>)
+    | null
+  >(null);
   const processedSignalsRef = useRef<Set<number>>(new Set());
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const markedConnectedRef = useRef<boolean>(false);
@@ -515,14 +530,67 @@ export function useOmegleMatch() {
     setRemoteStream(null);
   }, []);
 
+  const clearAutoNext = useCallback(() => {
+    if (autoNextTimerRef.current !== null) {
+      window.clearTimeout(autoNextTimerRef.current);
+      autoNextTimerRef.current = null;
+    }
+  }, []);
+
   const cleanupChannels = useCallback(() => {
+    clearAutoNext();
     clearHeartbeat();
     if (matchChannelRef.current) {
       void supabase.removeChannel(matchChannelRef.current);
       matchChannelRef.current = null;
     }
     cleanupPeerOnly();
-  }, [clearHeartbeat, cleanupPeerOnly]);
+  }, [clearAutoNext, clearHeartbeat, cleanupPeerOnly]);
+
+  const handleStrangerEnded = useCallback(
+    (matchId: number, statusLabel: string, systemNotice: string) => {
+      if (
+        isStoppingRef.current ||
+        activeMatchRef.current?.id !== matchId ||
+        autoNextTriggeredMatchIdRef.current === matchId ||
+        phaseRef.current === 'idle'
+      ) {
+        return;
+      }
+
+      autoNextTriggeredMatchIdRef.current = matchId;
+      cleanupPeerOnly();
+      activeMatchRef.current = null;
+      setActiveMatch(null);
+
+      const canAutoContinue =
+        hasBothLiveTracks(localStreamRef.current) &&
+        (typeof navigator === 'undefined' || navigator.onLine);
+
+      if (!canAutoContinue) {
+        setPhase('ended');
+        setConnectionInfo(statusLabel);
+        appendMessage('system', systemNotice);
+        return;
+      }
+
+      clearAutoNext();
+      setPhase('searching');
+      setConnectionInfo('Stranger left · Finding next...');
+      appendMessage('system', `${systemNotice} Finding someone new...`);
+
+      // Brief delay lets DB record recent_pairs before next match query runs
+      autoNextTimerRef.current = window.setTimeout(() => {
+        autoNextTimerRef.current = null;
+        if (isStoppingRef.current || phaseRef.current !== 'searching') return;
+        const prefs = lastSearchPrefsRef.current;
+        void startSearchRef.current?.(prefs.interests, prefs.strictInterests, {
+          preserveMessages: true,
+        });
+      }, 450);
+    },
+    [appendMessage, cleanupPeerOnly, clearAutoNext]
+  );
 
   const sendSignal = useCallback(
     async (
@@ -582,15 +650,16 @@ export function useOmegleMatch() {
           activeMatchRef.current?.id === match.id &&
           phaseRef.current === 'connected'
         ) {
-          setPhase('ended');
-          setConnectionInfo('Stranger disconnected');
-          appendMessage('system', 'Stranger disconnected.');
-          cleanupPeerOnly();
           void supabase.rpc('end_match', { p_match_id: match.id });
+          handleStrangerEnded(
+            match.id,
+            'Stranger disconnected',
+            'Stranger disconnected.'
+          );
         }
       };
     },
-    [appendMessage, cleanupPeerOnly]
+    [appendMessage, handleStrangerEnded]
   );
 
   const handleSignalRow = useCallback(
@@ -637,25 +706,28 @@ export function useOmegleMatch() {
           }
         } else if (row.signal_type === 'hangup') {
           if (activeMatchRef.current?.id === match.id) {
-            setPhase('ended');
-            setConnectionInfo('Stranger ended chat');
-            appendMessage('system', 'Stranger left the conversation.');
-            cleanupPeerOnly();
+            handleStrangerEnded(
+              match.id,
+              'Stranger left',
+              'Stranger left the conversation.'
+            );
           }
         }
       } catch (err) {
         console.warn('Error handling WebRTC signal:', err);
       }
     },
-    [appendMessage, cleanupPeerOnly, sendSignal]
+    [handleStrangerEnded, sendSignal]
   );
 
   const startWebRtcForMatch = useCallback(
     async (match: MatchRow, uid: string) => {
       if (activeMatchRef.current?.id === match.id && pcRef.current) return;
 
+      clearAutoNext();
       clearHeartbeat();
       cleanupPeerOnly();
+      autoNextTriggeredMatchIdRef.current = null;
       setActiveMatch(match);
       activeMatchRef.current = match;
       setPhase('connecting');
@@ -768,11 +840,12 @@ export function useOmegleMatch() {
                 phaseRef.current !== 'ended' &&
                 phaseRef.current !== 'idle'
               ) {
-                setPhase('ended');
-                setConnectionInfo('Disconnected');
-                appendMessage('system', 'Connection lost with stranger.');
-                cleanupPeerOnly();
                 void supabase.rpc('end_match', { p_match_id: match.id });
+                handleStrangerEnded(
+                  match.id,
+                  'Connection lost',
+                  'Connection lost with stranger.'
+                );
               }
             }, 6000);
           }
@@ -782,11 +855,12 @@ export function useOmegleMatch() {
             phaseRef.current !== 'ended' &&
             phaseRef.current !== 'idle'
           ) {
-            setPhase('ended');
-            setConnectionInfo('Disconnected');
-            appendMessage('system', 'Connection lost with stranger.');
-            cleanupPeerOnly();
             void supabase.rpc('end_match', { p_match_id: match.id });
+            handleStrangerEnded(
+              match.id,
+              'Connection lost',
+              'Connection lost with stranger.'
+            );
           }
         }
       };
@@ -886,9 +960,11 @@ export function useOmegleMatch() {
     [
       appendMessage,
       cleanupPeerOnly,
+      clearAutoNext,
       clearHeartbeat,
       ensureLocalMedia,
       handleSignalRow,
+      handleStrangerEnded,
       sendSignal,
       setupDataChannel,
     ]
@@ -913,10 +989,11 @@ export function useOmegleMatch() {
             phaseRef.current !== 'ended' &&
             phaseRef.current !== 'idle'
           ) {
-            setPhase('ended');
-            setConnectionInfo('Stranger skipped');
-            appendMessage('system', 'Stranger disconnected.');
-            cleanupPeerOnly();
+            handleStrangerEnded(
+              deletedId,
+              'Stranger skipped',
+              'Stranger disconnected.'
+            );
           }
           return;
         }
@@ -925,17 +1002,18 @@ export function useOmegleMatch() {
         if (!row || (row.user1_id !== uid && row.user2_id !== uid)) return;
 
         if (row.status === 'ended') {
+          // Peer has received the ended notification; remove the ended room row immediately
+          void supabase.rpc('ack_ended_match', { p_match_id: row.id });
           if (
             activeMatchRef.current?.id === row.id &&
             phaseRef.current !== 'ended'
           ) {
-            setPhase('ended');
-            setConnectionInfo('Stranger skipped');
-            appendMessage('system', 'Stranger disconnected.');
-            cleanupPeerOnly();
+            handleStrangerEnded(
+              row.id,
+              'Stranger skipped',
+              'Stranger disconnected.'
+            );
           }
-          // Peer has received the ended notification; remove the ended room row immediately
-          void supabase.rpc('ack_ended_match', { p_match_id: row.id });
           return;
         }
 
@@ -1000,11 +1078,18 @@ export function useOmegleMatch() {
         matchChannelRef.current = ch;
       });
     },
-    [appendMessage, cleanupPeerOnly, startWebRtcForMatch]
+    [handleStrangerEnded, startWebRtcForMatch]
   );
 
   const startSearch = useCallback(
-    async (interests: string[], strictInterests: boolean) => {
+    async (
+      interests: string[],
+      strictInterests: boolean,
+      options?: { preserveMessages?: boolean }
+    ) => {
+      isStoppingRef.current = false;
+      lastSearchPrefsRef.current = { interests, strictInterests };
+      clearAutoNext();
       setMatchError(null);
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setMatchError('You are offline — check your internet connection.');
@@ -1023,12 +1108,17 @@ export function useOmegleMatch() {
       // Pre-warm ephemeral relay credentials while searching so calls start fast
       void getIceServers();
 
+      activeMatchRef.current = null;
+      autoNextTriggeredMatchIdRef.current = null;
       cleanupChannels();
       setActiveMatch(null);
-      activeMatchRef.current = null;
-      setMessages([]);
+      if (!options?.preserveMessages) {
+        setMessages([]);
+      }
       setPhase('searching');
-      setConnectionInfo('Searching...');
+      setConnectionInfo(
+        options?.preserveMessages ? 'Stranger left · Finding next...' : 'Searching...'
+      );
 
       await subscribeToMatchEvents(uid);
 
@@ -1077,12 +1167,14 @@ export function useOmegleMatch() {
         })();
       }, 2500);
 
+      let heartbeatTicks = 0;
       heartbeatTimerRef.current = window.setInterval(() => {
         if (phaseRef.current !== 'searching') return;
         if (!navigator.onLine) {
           setConnectionInfo('Offline — waiting...');
           return;
         }
+        heartbeatTicks += 1;
         void supabase
           .rpc('heartbeat_queue')
           .then(async ({ data: stillQueued, error: hbErr }) => {
@@ -1091,8 +1183,8 @@ export function useOmegleMatch() {
               setConnectionInfo('Slow network — retrying...');
               return;
             }
-            if (stillQueued === false) {
-              // Either matched while Realtime missed event, or queue entry expired; recover immediately
+            if (stillQueued === false || heartbeatTicks % 2 === 0) {
+              // Recover missed Realtime INSERTs and re-check peers whose repeat cooldown expired
               const { data: activeRow } = await supabase
                 .from('matches')
                 .select('*')
@@ -1122,6 +1214,7 @@ export function useOmegleMatch() {
     },
     [
       cleanupChannels,
+      clearAutoNext,
       ensureAuth,
       ensureLocalMedia,
       startWebRtcForMatch,
@@ -1129,7 +1222,11 @@ export function useOmegleMatch() {
     ]
   );
 
+  startSearchRef.current = startSearch;
+
   const stopAll = useCallback(async () => {
+    isStoppingRef.current = true;
+    clearAutoNext();
     const currentMatch = activeMatchRef.current;
     if (dcRef.current?.readyState === 'open') {
       dcRef.current.close();
@@ -1145,7 +1242,7 @@ export function useOmegleMatch() {
     } else {
       await supabase.rpc('leave_queue');
     }
-  }, [cleanupChannels]);
+  }, [cleanupChannels, clearAutoNext]);
 
   const sendChatMessage = useCallback(
     (rawText: string) => {

@@ -363,6 +363,7 @@ export default function App() {
                       : 'Stranger'
             }
             phase={phase}
+            connectionInfo={connectionInfo}
             isHero
             matchedInterests={activeMatch?.matched_interests ?? []}
             className={
