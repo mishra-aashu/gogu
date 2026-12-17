@@ -404,32 +404,6 @@ export function StrangerIdleShowcase() {
 
   return (
     <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden p-5 text-center select-none sm:p-8">
-      {/* Ambient flowing line-graph ribbons inside tile */}
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden opacity-35 dark:opacity-30">
-        <svg
-          className="animate-wave-scroll h-48 w-[200%] max-w-none sm:h-56"
-          viewBox="0 0 1600 200"
-          preserveAspectRatio="none"
-        >
-          <path
-            d="M0 100 C 150 20, 250 180, 400 100 C 550 20, 650 180, 800 100 C 950 20, 1050 180, 1200 100 C 1350 20, 1450 180, 1600 100"
-            fill="none"
-            stroke={current.strokeColor}
-            strokeWidth="1.6"
-            className="transition-colors duration-700"
-          />
-          <path
-            d="M0 115 C 120 175, 280 35, 400 115 C 520 175, 680 35, 800 115 C 920 175, 1080 35, 1200 115 C 1320 175, 1480 35, 1600 115"
-            fill="none"
-            stroke={current.strokeColor}
-            strokeOpacity="0.45"
-            strokeWidth="1"
-            strokeDasharray="6 6"
-            className="transition-colors duration-700"
-          />
-        </svg>
-      </div>
-
       {/* Ambient radial glows */}
       <div
         className="pointer-events-none absolute top-1/2 left-1/2 h-80 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full blur-[95px] transition-all duration-700 ease-out sm:h-[420px] sm:w-[420px]"
