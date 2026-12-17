@@ -1,0 +1,253 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Syne', system-ui, sans-serif;
+    --font-sans: 'Instrument Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono);
+}
+
+@keyframes auroraFloatA {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4%, -5%, 0) scale(1.08);
+  }
+}
+
+@keyframes auroraFloatB {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-5%, 4%, 0) scale(1.06);
+  }
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.86);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+.aurora-orb-a {
+  animation: auroraFloatA 16s ease-in-out infinite;
+}
+
+.aurora-orb-b {
+  animation: auroraFloatB 20s ease-in-out infinite;
+}
+
+.radar-ring {
+  animation: pulseRing 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Custom hand-crafted SVG showcase animations */
+@keyframes soothingFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes drawLine {
+  0% {
+    stroke-dashoffset: 180;
+    opacity: 0.2;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes waveBar {
+  0%,
+  100% {
+    transform: scaleY(0.55);
+    transform-origin: center 42px;
+  }
+  50% {
+    transform: scaleY(1.1);
+    transform-origin: center 42px;
+  }
+}
+
+@keyframes pulseNode {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.45);
+    opacity: 1;
+  }
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+    transform-origin: 32px 32px;
+  }
+  to {
+    transform: rotate(360deg);
+    transform-origin: 32px 32px;
+  }
+}
+
+@keyframes slowRipple {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+@keyframes progressFill {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes waveScroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes shimmerSweep {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  50%,
+  100% {
+    transform: translateX(240%) skewX(-18deg);
+  }
+}
+
+.animate-float {
+  animation: soothingFloat 3.8s ease-in-out infinite;
+}
+
+.svg-draw {
+  stroke-dasharray: 180;
+  animation: drawLine 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.svg-draw-delayed {
+  stroke-dasharray: 180;
+  animation: drawLine 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+}
+
+.svg-bar {
+  animation: waveBar 1.2s ease-in-out infinite;
+}
+
+.svg-pulse-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulseNode 1.8s ease-in-out infinite;
+}
+
+.svg-spin-slow {
+  animation: spinSlow 14s linear infinite;
+}
+
+.animate-ripple {
+  animation: slowRipple 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-ripple-delayed {
+  animation: slowRipple 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite 1.2s;
+}
+
+.animate-wave-scroll {
+  animation: waveScroll 14s linear infinite;
+}
+
+.animate-shimmer {
+  animation: shimmerSweep 2.6s ease-in-out infinite;
+}
+
+/* Signature multi-stop gradients for light & dark modes */
+.bg-prism-gradient {
+  background-image: linear-gradient(135deg, #ff5e62 0%, #ff9966 36%, #00d2ff 74%, #10b981 100%);
+}
+
+.bg-prism-gradient-hover:hover {
+  background-image: linear-gradient(135deg, #ff4b50 0%, #ff8a50 34%, #00c4f5 72%, #059669 100%);
+}
+
+.text-prism-gradient {
+  background-image: linear-gradient(125deg, #ff6b6b 0%, #f59e0b 35%, #06b6d4 72%, #10b981 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.dark .text-prism-gradient {
+  background-image: linear-gradient(125deg, #ff8a7a 0%, #fbbf24 34%, #38bdf8 70%, #34d399 100%);
+}
+
+/* Subtle custom scrollbar */
+.custom-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.custom-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+}
+
+.custom-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}

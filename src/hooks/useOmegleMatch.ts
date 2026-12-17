@@ -1,0 +1,899 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabase';
+import type {
+  ChatMessage,
+  GenderOption,
+  MatchRow,
+  ProfileRow,
+  SessionPhase,
+  SignalType,
+  WebRtcSignalRow,
+} from '../types/matchmaking';
+
+const ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
+type DataPacket =
+  | { type: 'chat'; text: string }
+  | { type: 'typing'; isTyping: boolean };
+
+function hasBothLiveTracks(stream: MediaStream | null): boolean {
+  if (!stream) return false;
+  const hasVideo = stream
+    .getVideoTracks()
+    .some((t) => t.readyState === 'live' && t.enabled);
+  const hasAudio = stream
+    .getAudioTracks()
+    .some((t) => t.readyState === 'live' && t.enabled);
+  return hasVideo && hasAudio;
+}
+
+export function useOmegleMatch() {
+  const [userId, setUserId] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [anonymousAuthDisabled, setAnonymousAuthDisabled] = useState(false);
+  const [profile, setProfile] = useState<ProfileRow | null>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+
+  const [phase, setPhase] = useState<SessionPhase>('idle');
+  const [activeMatch, setActiveMatch] = useState<MatchRow | null>(null);
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [mediaReady, setMediaReady] = useState(false);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const [connectionInfo, setConnectionInfo] = useState<string>('Idle');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [strangerTyping, setStrangerTyping] = useState(false);
+  const [matchError, setMatchError] = useState<string | null>(null);
+
+  const userIdRef = useRef<string | null>(null);
+  const phaseRef = useRef<SessionPhase>('idle');
+  const activeMatchRef = useRef<MatchRow | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const dcRef = useRef<RTCDataChannel | null>(null);
+  const matchChannelRef = useRef<RealtimeChannel | null>(null);
+  const signalChannelRef = useRef<RealtimeChannel | null>(null);
+  const heartbeatTimerRef = useRef<number | null>(null);
+  const typingTimeoutRef = useRef<number | null>(null);
+  const processedSignalsRef = useRef<Set<number>>(new Set());
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const markedConnectedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+
+  useEffect(() => {
+    activeMatchRef.current = activeMatch;
+  }, [activeMatch]);
+
+  const appendMessage = useCallback(
+    (sender: ChatMessage['sender'], text: string) => {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          sender,
+          text,
+          timestamp: Date.now(),
+        },
+      ]);
+    },
+    []
+  );
+
+  const loadProfile = useCallback(async (uid: string) => {
+    setProfileLoading(true);
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('user_id', uid)
+      .maybeSingle();
+
+    if (!error) {
+      setProfile((data as ProfileRow | null) ?? null);
+    }
+    setProfileLoading(false);
+  }, []);
+
+  const saveProfile = useCallback(
+    async (
+      displayName: string,
+      countryCode: string,
+      countryName: string,
+      gender: GenderOption
+    ): Promise<string | null> => {
+      const uid = userIdRef.current;
+      if (!uid) return 'Session not ready yet. Please retry.';
+
+      const { data, error } = await supabase
+        .from('profiles')
+        .upsert(
+          {
+            user_id: uid,
+            display_name: displayName,
+            country_code: countryCode,
+            country_name: countryName,
+            gender,
+          },
+          { onConflict: 'user_id' }
+        )
+        .select('*')
+        .single();
+
+      if (error) {
+        return error.message;
+      }
+
+      setProfile(data as ProfileRow);
+      return null;
+    },
+    []
+  );
+
+  const ensureAuth = useCallback(async (): Promise<string | null> => {
+    setAuthError(null);
+    setAnonymousAuthDisabled(false);
+
+    const { data: sessionData, error: sessionErr } =
+      await supabase.auth.getSession();
+    if (sessionErr) {
+      setAuthError(sessionErr.message);
+      setAuthReady(true);
+      setProfileLoading(false);
+      return null;
+    }
+
+    if (sessionData.session?.user?.id) {
+      const uid = sessionData.session.user.id;
+      userIdRef.current = uid;
+      setUserId(uid);
+      setAuthReady(true);
+      await loadProfile(uid);
+      return uid;
+    }
+
+    const { data: anonData, error: anonErr } =
+      await supabase.auth.signInAnonymously();
+    if (anonErr) {
+      const msg = anonErr.message.toLowerCase();
+      if (msg.includes('anonymous') && msg.includes('disabled')) {
+        setAnonymousAuthDisabled(true);
+      }
+      setAuthError(anonErr.message);
+      setAuthReady(true);
+      setProfileLoading(false);
+      return null;
+    }
+
+    const uid = anonData.user?.id ?? null;
+    userIdRef.current = uid;
+    setUserId(uid);
+    setAuthReady(true);
+    if (uid) {
+      await loadProfile(uid);
+    } else {
+      setProfileLoading(false);
+    }
+    return uid;
+  }, [loadProfile]);
+
+  useEffect(() => {
+    void ensureAuth();
+  }, [ensureAuth]);
+
+  const ensureLocalMedia = useCallback(async (): Promise<MediaStream | null> => {
+    if (localStreamRef.current && hasBothLiveTracks(localStreamRef.current)) {
+      setMediaReady(true);
+      setMediaError(null);
+      return localStreamRef.current;
+    }
+
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+      setLocalStream(null);
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setMediaReady(false);
+      setMediaError('Camera and microphone are required to match.');
+      return null;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          facingMode: 'user',
+        },
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+
+      if (!hasBothLiveTracks(stream)) {
+        stream.getTracks().forEach((t) => t.stop());
+        setLocalStream(null);
+        setMediaReady(false);
+        setMediaError('Both camera and microphone must be active to match.');
+        return null;
+      }
+
+      const handleTrackEnded = () => {
+        if (!hasBothLiveTracks(localStreamRef.current)) {
+          setMediaReady(false);
+          setMediaError(
+            'Camera or microphone turned off — enable both to continue matching.'
+          );
+          const current = activeMatchRef.current;
+          if (current && current.status !== 'ended') {
+            void supabase.rpc('end_match', { p_match_id: current.id });
+          } else if (phaseRef.current === 'searching') {
+            void supabase.rpc('leave_queue');
+          }
+          if (
+            phaseRef.current === 'searching' ||
+            phaseRef.current === 'connecting' ||
+            phaseRef.current === 'connected'
+          ) {
+            setPhase('idle');
+            setConnectionInfo('Idle');
+            setActiveMatch(null);
+            activeMatchRef.current = null;
+          }
+        }
+      };
+
+      stream.getTracks().forEach((track) => {
+        track.onended = handleTrackEnded;
+      });
+
+      localStreamRef.current = stream;
+      setLocalStream(stream);
+      setMediaReady(true);
+      setMediaError(null);
+      return stream;
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Camera and microphone access denied';
+      setMediaReady(false);
+      setMediaError(
+        `${message} — camera and audio must be enabled to start matching.`
+      );
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    void ensureLocalMedia();
+  }, [ensureLocalMedia]);
+
+  const clearHeartbeat = useCallback(() => {
+    if (heartbeatTimerRef.current !== null) {
+      window.clearInterval(heartbeatTimerRef.current);
+      heartbeatTimerRef.current = null;
+    }
+  }, []);
+
+  const cleanupPeerOnly = useCallback(() => {
+    if (typingTimeoutRef.current !== null) {
+      window.clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
+    setStrangerTyping(false);
+
+    if (signalChannelRef.current) {
+      void supabase.removeChannel(signalChannelRef.current);
+      signalChannelRef.current = null;
+    }
+
+    if (dcRef.current) {
+      dcRef.current.onopen = null;
+      dcRef.current.onmessage = null;
+      dcRef.current.onclose = null;
+      dcRef.current.close();
+      dcRef.current = null;
+    }
+
+    if (pcRef.current) {
+      pcRef.current.ontrack = null;
+      pcRef.current.onicecandidate = null;
+      pcRef.current.onconnectionstatechange = null;
+      pcRef.current.oniceconnectionstatechange = null;
+      pcRef.current.ondatachannel = null;
+      pcRef.current.close();
+      pcRef.current = null;
+    }
+
+    processedSignalsRef.current.clear();
+    pendingIceRef.current = [];
+    markedConnectedRef.current = false;
+    setRemoteStream(null);
+  }, []);
+
+  const cleanupChannels = useCallback(() => {
+    clearHeartbeat();
+    if (matchChannelRef.current) {
+      void supabase.removeChannel(matchChannelRef.current);
+      matchChannelRef.current = null;
+    }
+    cleanupPeerOnly();
+  }, [clearHeartbeat, cleanupPeerOnly]);
+
+  const sendSignal = useCallback(
+    async (
+      matchId: number,
+      signalType: SignalType,
+      payload: RTCSessionDescriptionInit | RTCIceCandidateInit | Record<string, unknown>
+    ) => {
+      const { error } = await supabase.from('webrtc_signals').insert({
+        match_id: matchId,
+        signal_type: signalType,
+        payload,
+      });
+      if (error && activeMatchRef.current?.id === matchId) {
+        console.warn('Signal insert failed:', error.message);
+      }
+    },
+    []
+  );
+
+  const setupDataChannel = useCallback(
+    (channel: RTCDataChannel, match: MatchRow) => {
+      dcRef.current = channel;
+
+      channel.onopen = () => {
+        setPhase('connected');
+        setConnectionInfo('Live');
+        if (!markedConnectedRef.current) {
+          markedConnectedRef.current = true;
+          void supabase.rpc('mark_match_connected', { p_match_id: match.id });
+        }
+      };
+
+      channel.onmessage = (event) => {
+        try {
+          const packet = JSON.parse(String(event.data)) as DataPacket;
+          if (packet.type === 'chat' && typeof packet.text === 'string') {
+            setStrangerTyping(false);
+            appendMessage('stranger', packet.text);
+          } else if (packet.type === 'typing') {
+            setStrangerTyping(Boolean(packet.isTyping));
+            if (typingTimeoutRef.current !== null) {
+              window.clearTimeout(typingTimeoutRef.current);
+            }
+            if (packet.isTyping) {
+              typingTimeoutRef.current = window.setTimeout(() => {
+                setStrangerTyping(false);
+              }, 3000);
+            }
+          }
+        } catch {
+          // Ignore malformed non-JSON payloads
+        }
+      };
+
+      channel.onclose = () => {
+        if (
+          activeMatchRef.current?.id === match.id &&
+          phaseRef.current === 'connected'
+        ) {
+          setPhase('ended');
+          setConnectionInfo('Stranger disconnected');
+          appendMessage('system', 'Stranger disconnected.');
+          cleanupPeerOnly();
+          void supabase.rpc('end_match', { p_match_id: match.id });
+        }
+      };
+    },
+    [appendMessage, cleanupPeerOnly]
+  );
+
+  const handleSignalRow = useCallback(
+    async (row: WebRtcSignalRow, match: MatchRow, uid: string) => {
+      if (row.sender_id === uid) return;
+      if (processedSignalsRef.current.has(row.id)) return;
+      processedSignalsRef.current.add(row.id);
+
+      const pc = pcRef.current;
+      if (!pc) return;
+
+      try {
+        if (row.signal_type === 'offer') {
+          const offer = row.payload as RTCSessionDescriptionInit;
+          if (pc.signalingState !== 'stable') return;
+          await pc.setRemoteDescription(new RTCSessionDescription(offer));
+
+          for (const candidate of pendingIceRef.current) {
+            await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          }
+          pendingIceRef.current = [];
+
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          await sendSignal(match.id, 'answer', {
+            type: answer.type,
+            sdp: answer.sdp,
+          });
+        } else if (row.signal_type === 'answer') {
+          const answer = row.payload as RTCSessionDescriptionInit;
+          if (pc.signalingState === 'have-local-offer') {
+            await pc.setRemoteDescription(new RTCSessionDescription(answer));
+            for (const candidate of pendingIceRef.current) {
+              await pc.addIceCandidate(new RTCIceCandidate(candidate));
+            }
+            pendingIceRef.current = [];
+          }
+        } else if (row.signal_type === 'ice_candidate') {
+          const candidate = row.payload as RTCIceCandidateInit;
+          if (pc.remoteDescription) {
+            await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          } else {
+            pendingIceRef.current.push(candidate);
+          }
+        } else if (row.signal_type === 'hangup') {
+          if (activeMatchRef.current?.id === match.id) {
+            setPhase('ended');
+            setConnectionInfo('Stranger ended chat');
+            appendMessage('system', 'Stranger left the conversation.');
+            cleanupPeerOnly();
+          }
+        }
+      } catch (err) {
+        console.warn('Error handling WebRTC signal:', err);
+      }
+    },
+    [appendMessage, cleanupPeerOnly, sendSignal]
+  );
+
+  const startWebRtcForMatch = useCallback(
+    async (match: MatchRow, uid: string) => {
+      if (activeMatchRef.current?.id === match.id && pcRef.current) return;
+
+      clearHeartbeat();
+      cleanupPeerOnly();
+      setActiveMatch(match);
+      activeMatchRef.current = match;
+      setPhase('connecting');
+      setConnectionInfo('Connecting...');
+      setMessages([]);
+
+      const peerIsUser1 = match.user1_id !== uid;
+      const peerName = peerIsUser1 ? match.user1_name : match.user2_name;
+      const peerCountry = peerIsUser1
+        ? match.user1_country_name
+        : match.user2_country_name;
+      const peerGender = peerIsUser1
+        ? match.user1_gender
+        : match.user2_gender;
+      const peerGenderText =
+        peerGender === 'male'
+          ? 'Male'
+          : peerGender === 'female'
+            ? 'Female'
+            : peerGender === 'non_binary'
+              ? 'Non-binary'
+              : '';
+      const peerMeta = [peerGenderText, peerCountry].filter(Boolean).join(', ');
+      const peerLabel = peerName
+        ? `${peerName}${peerMeta ? ` (${peerMeta})` : ''}`
+        : 'a stranger';
+
+      if (match.matched_interests.length > 0) {
+        appendMessage(
+          'system',
+          `Matched with ${peerLabel} on shared interests: ${match.matched_interests.join(', ')}`
+        );
+      } else {
+        appendMessage('system', `Connected with ${peerLabel}. Say hi!`);
+      }
+
+      const stream = await ensureLocalMedia();
+      if (!stream || !hasBothLiveTracks(stream)) {
+        setPhase('idle');
+        setConnectionInfo('Idle');
+        setActiveMatch(null);
+        activeMatchRef.current = null;
+        void supabase.rpc('end_match', { p_match_id: match.id });
+        return;
+      }
+
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      pcRef.current = pc;
+
+      const inboundStream = new MediaStream();
+      setRemoteStream(inboundStream);
+
+      stream.getTracks().forEach((track) => {
+        pc.addTrack(track, stream);
+      });
+
+      pc.ontrack = (event) => {
+        event.streams[0]?.getTracks().forEach((track) => {
+          inboundStream.addTrack(track);
+        });
+        if (!event.streams[0] && event.track) {
+          inboundStream.addTrack(event.track);
+        }
+        setRemoteStream(new MediaStream(inboundStream.getTracks()));
+      };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          void sendSignal(match.id, 'ice_candidate', event.candidate.toJSON());
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        const state = pc.connectionState;
+        if (state === 'connected') {
+          setPhase('connected');
+          setConnectionInfo('Live');
+          if (!markedConnectedRef.current) {
+            markedConnectedRef.current = true;
+            void supabase.rpc('mark_match_connected', { p_match_id: match.id });
+          }
+          // Handshake complete; drop DB signal subscription so chat runs 100% P2P
+          if (signalChannelRef.current) {
+            void supabase.removeChannel(signalChannelRef.current);
+            signalChannelRef.current = null;
+          }
+        } else if (state === 'failed' || state === 'disconnected' || state === 'closed') {
+          if (
+            activeMatchRef.current?.id === match.id &&
+            phaseRef.current !== 'ended' &&
+            phaseRef.current !== 'idle'
+          ) {
+            setPhase('ended');
+            setConnectionInfo('Disconnected');
+            appendMessage('system', 'Connection lost with stranger.');
+            cleanupPeerOnly();
+            void supabase.rpc('end_match', { p_match_id: match.id });
+          }
+        }
+      };
+
+      const isCaller = match.caller_id === uid;
+      if (isCaller) {
+        const channel = pc.createDataChannel('gogu-chat', { ordered: true });
+        setupDataChannel(channel, match);
+      } else {
+        pc.ondatachannel = (event) => {
+          setupDataChannel(event.channel, match);
+        };
+      }
+
+      // Subscribe to signaling inserts BEFORE fetching existing signals to avoid gaps
+      const sigChannel = supabase
+        .channel(`signals:${match.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'webrtc_signals',
+            filter: `match_id=eq.${match.id}`,
+          },
+          (payload) => {
+            void handleSignalRow(
+              payload.new as WebRtcSignalRow,
+              match,
+              uid
+            );
+          }
+        )
+        .subscribe(async (status) => {
+          if (status !== 'SUBSCRIBED') return;
+
+          const { data: existing } = await supabase
+            .from('webrtc_signals')
+            .select('*')
+            .eq('match_id', match.id)
+            .order('id', { ascending: true });
+
+          if (existing) {
+            for (const row of existing as WebRtcSignalRow[]) {
+              await handleSignalRow(row, match, uid);
+            }
+          }
+
+          if (isCaller && pc.signalingState === 'stable' && !pc.localDescription) {
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            await sendSignal(match.id, 'offer', {
+              type: offer.type,
+              sdp: offer.sdp,
+            });
+          }
+        });
+
+      signalChannelRef.current = sigChannel;
+    },
+    [
+      appendMessage,
+      cleanupPeerOnly,
+      clearHeartbeat,
+      ensureLocalMedia,
+      handleSignalRow,
+      sendSignal,
+      setupDataChannel,
+    ]
+  );
+
+  const subscribeToMatchEvents = useCallback(
+    (uid: string) => {
+      if (matchChannelRef.current) {
+        void supabase.removeChannel(matchChannelRef.current);
+      }
+
+      const handleMatchPayload = (
+        eventType: string,
+        newRow: Partial<MatchRow> | null,
+        oldRow: Partial<MatchRow> | null
+      ) => {
+        if (eventType === 'DELETE') {
+          const deletedId = oldRow?.id;
+          if (
+            deletedId &&
+            activeMatchRef.current?.id === deletedId &&
+            phaseRef.current !== 'ended' &&
+            phaseRef.current !== 'idle'
+          ) {
+            setPhase('ended');
+            setConnectionInfo('Stranger skipped');
+            appendMessage('system', 'Stranger disconnected.');
+            cleanupPeerOnly();
+          }
+          return;
+        }
+
+        const row = newRow as MatchRow | null;
+        if (!row || (row.user1_id !== uid && row.user2_id !== uid)) return;
+
+        if (row.status === 'ended') {
+          if (
+            activeMatchRef.current?.id === row.id &&
+            phaseRef.current !== 'ended'
+          ) {
+            setPhase('ended');
+            setConnectionInfo('Stranger skipped');
+            appendMessage('system', 'Stranger disconnected.');
+            cleanupPeerOnly();
+          }
+          // Peer has received the ended notification; remove the ended room row immediately
+          void supabase.rpc('ack_ended_match', { p_match_id: row.id });
+          return;
+        }
+
+        if (!activeMatchRef.current || activeMatchRef.current.id !== row.id) {
+          void startWebRtcForMatch(row, uid);
+        }
+      };
+
+      const ch = supabase
+        .channel(`matches:${uid}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'matches',
+            filter: `user1_id=eq.${uid}`,
+          },
+          (payload) =>
+            handleMatchPayload(
+              payload.eventType,
+              payload.new as Partial<MatchRow> | null,
+              payload.old as Partial<MatchRow> | null
+            )
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'matches',
+            filter: `user2_id=eq.${uid}`,
+          },
+          (payload) =>
+            handleMatchPayload(
+              payload.eventType,
+              payload.new as Partial<MatchRow> | null,
+              payload.old as Partial<MatchRow> | null
+            )
+        )
+        .subscribe();
+
+      matchChannelRef.current = ch;
+    },
+    [appendMessage, cleanupPeerOnly, startWebRtcForMatch]
+  );
+
+  const startSearch = useCallback(
+    async (interests: string[], strictInterests: boolean) => {
+      setMatchError(null);
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setMatchError('You are offline — check your internet connection.');
+        return;
+      }
+
+      const stream = await ensureLocalMedia();
+      if (!stream || !hasBothLiveTracks(stream)) {
+        setMatchError('Enable both camera and microphone before matching.');
+        return;
+      }
+
+      const uid = userIdRef.current ?? (await ensureAuth());
+      if (!uid) return;
+
+      cleanupChannels();
+      setActiveMatch(null);
+      activeMatchRef.current = null;
+      setMessages([]);
+      setPhase('searching');
+      setConnectionInfo('Searching...');
+
+      subscribeToMatchEvents(uid);
+
+      const { data, error } = await supabase.rpc('find_match', {
+        p_interests: interests,
+        p_strict_interests: strictInterests,
+      });
+
+      if (error) {
+        setMatchError(error.message);
+        setPhase('idle');
+        setConnectionInfo('Idle');
+        cleanupChannels();
+        return;
+      }
+
+      const rows = (data ?? []) as MatchRow[];
+      if (rows.length > 0) {
+        await startWebRtcForMatch(rows[0], uid);
+        return;
+      }
+
+      heartbeatTimerRef.current = window.setInterval(() => {
+        if (phaseRef.current !== 'searching') return;
+        if (!navigator.onLine) {
+          setConnectionInfo('Offline — waiting...');
+          return;
+        }
+        void supabase.rpc('heartbeat_queue').then(({ error: hbErr }) => {
+          if (phaseRef.current !== 'searching') return;
+          if (hbErr) {
+            setConnectionInfo('Slow network — retrying...');
+          } else {
+            setConnectionInfo('Searching...');
+          }
+        });
+      }, 15000);
+    },
+    [
+      cleanupChannels,
+      ensureAuth,
+      ensureLocalMedia,
+      startWebRtcForMatch,
+      subscribeToMatchEvents,
+    ]
+  );
+
+  const stopAll = useCallback(async () => {
+    const currentMatch = activeMatchRef.current;
+    if (dcRef.current?.readyState === 'open') {
+      dcRef.current.close();
+    }
+    cleanupChannels();
+    setPhase('idle');
+    setConnectionInfo('Idle');
+    setActiveMatch(null);
+    activeMatchRef.current = null;
+
+    if (currentMatch && currentMatch.status !== 'ended') {
+      await supabase.rpc('end_match', { p_match_id: currentMatch.id });
+    } else {
+      await supabase.rpc('leave_queue');
+    }
+  }, [cleanupChannels]);
+
+  const sendChatMessage = useCallback(
+    (rawText: string) => {
+      const text = rawText.trim();
+      if (!text || dcRef.current?.readyState !== 'open') return false;
+      dcRef.current.send(JSON.stringify({ type: 'chat', text }));
+      dcRef.current.send(JSON.stringify({ type: 'typing', isTyping: false }));
+      appendMessage('me', text);
+      return true;
+    },
+    [appendMessage]
+  );
+
+  const sendTypingIndicator = useCallback((isTyping: boolean) => {
+    if (dcRef.current?.readyState !== 'open') return;
+    dcRef.current.send(JSON.stringify({ type: 'typing', isTyping }));
+  }, []);
+
+  useEffect(() => {
+    const handleLeave = () => {
+      const current = activeMatchRef.current;
+      if (current) {
+        void supabase.rpc('end_match', { p_match_id: current.id });
+      } else if (phaseRef.current === 'searching') {
+        void supabase.rpc('leave_queue');
+      }
+    };
+
+    window.addEventListener('pagehide', handleLeave);
+    return () => {
+      window.removeEventListener('pagehide', handleLeave);
+      handleLeave();
+      cleanupChannels();
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, [cleanupChannels]);
+
+  const strangerProfile = useMemo(() => {
+    if (!activeMatch || !userId) return null;
+    const peerIsUser1 = activeMatch.user1_id !== userId;
+    const name = peerIsUser1 ? activeMatch.user1_name : activeMatch.user2_name;
+    const countryCode = peerIsUser1
+      ? activeMatch.user1_country_code
+      : activeMatch.user2_country_code;
+    const countryName = peerIsUser1
+      ? activeMatch.user1_country_name
+      : activeMatch.user2_country_name;
+    const gender = peerIsUser1
+      ? activeMatch.user1_gender
+      : activeMatch.user2_gender;
+    if (!name && !countryCode) return null;
+    return {
+      name: name ?? 'Stranger',
+      countryCode: countryCode ?? '',
+      countryName: countryName ?? '',
+      gender: gender ?? 'prefer_not_to_say',
+    };
+  }, [activeMatch, userId]);
+
+  const getPeerConnection = useCallback(() => pcRef.current, []);
+
+  return {
+    userId,
+    authReady,
+    authError,
+    anonymousAuthDisabled,
+    retryAuth: ensureAuth,
+    profile,
+    profileLoading,
+    saveProfile,
+    strangerProfile,
+    getPeerConnection,
+    phase,
+    activeMatch,
+    localStream,
+    remoteStream,
+    mediaReady,
+    requestMedia: ensureLocalMedia,
+    mediaError,
+    connectionInfo,
+    messages,
+    strangerTyping,
+    matchError,
+    startSearch,
+    stopAll,
+    sendChatMessage,
+    sendTypingIndicator,
+  };
+}
