@@ -11,12 +11,96 @@ import type {
   WebRtcSignalRow,
 } from '../types/matchmaking';
 
-const ICE_SERVERS: RTCIceServer[] = [
+const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
-  { urls: 'stun:stun.cloudflare.com:3478' },
 ];
+
+const ICE_CACHE_WITH_TURN_MS = 6 * 60 * 60 * 1000;
+const ICE_CACHE_STUN_ONLY_MS = 60 * 1000;
+
+let cachedIceServers: { servers: RTCIceServer[]; expiresAt: number } | null = null;
+let iceServersInFlight: Promise<RTCIceServer[]> | null = null;
+
+function getEnvFallbackIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [...DEFAULT_STUN_SERVERS];
+  const urlsRaw = (import.meta.env.VITE_TURN_URLS as string | undefined)?.trim();
+  if (urlsRaw) {
+    const urls = urlsRaw
+      .split(',')
+      .map((u) => u.trim())
+      .filter(Boolean);
+    if (urls.length > 0) {
+      const server: RTCIceServer = { urls };
+      const username = (import.meta.env.VITE_TURN_USERNAME as string | undefined)?.trim();
+      const credential = (import.meta.env.VITE_TURN_CREDENTIAL as string | undefined)?.trim();
+      if (username) server.username = username;
+      if (credential) server.credential = credential;
+      servers.push(server);
+    }
+  }
+  return servers;
+}
+
+async function getIceServers(): Promise<RTCIceServer[]> {
+  const now = Date.now();
+  if (cachedIceServers && cachedIceServers.expiresAt > now) {
+    return cachedIceServers.servers;
+  }
+  if (iceServersInFlight) {
+    return iceServersInFlight;
+  }
+
+  iceServersInFlight = (async () => {
+    const fallback = getEnvFallbackIceServers();
+    let timeoutId: number | undefined;
+    try {
+      const timeoutPromise = new Promise<null>((resolve) => {
+        timeoutId = window.setTimeout(() => resolve(null), 2500);
+      });
+      const invokePromise = supabase.functions
+        .invoke<{ iceServers?: RTCIceServer[]; hasTurn?: boolean }>('turn-credentials')
+        .then((res) => res)
+        .catch(() => null);
+
+      const result = await Promise.race([invokePromise, timeoutPromise]);
+      const data = result && 'data' in result ? result.data : null;
+
+      if (data && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+        const merged = [...data.iceServers];
+        if (!data.hasTurn && fallback.length > DEFAULT_STUN_SERVERS.length) {
+          merged.push(...fallback.slice(DEFAULT_STUN_SERVERS.length));
+        }
+        const hasAnyTurn = Boolean(
+          data.hasTurn || fallback.length > DEFAULT_STUN_SERVERS.length
+        );
+        cachedIceServers = {
+          servers: merged,
+          expiresAt:
+            Date.now() + (hasAnyTurn ? ICE_CACHE_WITH_TURN_MS : ICE_CACHE_STUN_ONLY_MS),
+        };
+        return merged;
+      }
+    } catch {
+      // Fallback safely to local STUN (+ optional env TURN) so matching never stalls
+    } finally {
+      if (timeoutId !== undefined) {
+        window.clearTimeout(timeoutId);
+      }
+      iceServersInFlight = null;
+    }
+
+    cachedIceServers = {
+      servers: fallback,
+      expiresAt: Date.now() + ICE_CACHE_STUN_ONLY_MS,
+    };
+    return fallback;
+  })();
+
+  return iceServersInFlight;
+}
 
 type DataPacket =
   | { type: 'chat'; text: string }
@@ -608,7 +692,10 @@ export function useOmegleMatch() {
         appendMessage('system', `Connected with ${peerLabel}. Say hi!`);
       }
 
-      const stream = await ensureLocalMedia();
+      const [stream, iceServers] = await Promise.all([
+        ensureLocalMedia(),
+        getIceServers(),
+      ]);
       if (!stream || !hasBothLiveTracks(stream)) {
         setPhase('idle');
         setConnectionInfo('Idle');
@@ -618,7 +705,10 @@ export function useOmegleMatch() {
         return;
       }
 
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const pc = new RTCPeerConnection({
+        iceServers,
+        iceCandidatePoolSize: 2,
+      });
       pcRef.current = pc;
 
       const inboundStream = new MediaStream();
@@ -929,6 +1019,9 @@ export function useOmegleMatch() {
 
       const uid = userIdRef.current ?? (await ensureAuth());
       if (!uid) return;
+
+      // Pre-warm ephemeral relay credentials while searching so calls start fast
+      void getIceServers();
 
       cleanupChannels();
       setActiveMatch(null);
