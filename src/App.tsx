@@ -40,6 +40,7 @@ export default function App() {
     retryAuth,
     profile,
     profileLoading,
+    profileLoadFailed,
     saveProfile,
     strangerProfile,
     getPeerConnection,
@@ -106,7 +107,12 @@ export default function App() {
   }, [phase]);
 
   const needsOnboarding =
-    authReady && !anonymousAuthDisabled && !profileLoading && !profile;
+    authReady &&
+    !anonymousAuthDisabled &&
+    !profileLoading &&
+    !profileLoadFailed &&
+    !authError &&
+    !profile;
   const showProfileModal = needsOnboarding || isProfileEditorOpen;
 
   // Omegle-fast Esc shortcut: instant Next Stranger or cancel search
@@ -291,15 +297,26 @@ export default function App() {
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-500" />
                 <span>{matchError || authError || mediaError}</span>
               </div>
-              {!mediaReady && (
-                <button
-                  type="button"
-                  onClick={() => void requestMedia()}
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-500 px-3 py-1 text-[11px] font-bold text-white transition hover:bg-rose-600"
-                >
-                  <RefreshCw className="h-3 w-3" /> Retry Camera &amp; Mic
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {!mediaReady && (
+                  <button
+                    type="button"
+                    onClick={() => void requestMedia()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-rose-500 px-3 py-1 text-[11px] font-bold text-white transition hover:bg-rose-600"
+                  >
+                    <RefreshCw className="h-3 w-3" /> Retry Camera &amp; Mic
+                  </button>
+                )}
+                {(authError || profileLoadFailed) && !anonymousAuthDisabled && (
+                  <button
+                    type="button"
+                    onClick={() => void retryAuth()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-rose-500 px-3 py-1 text-[11px] font-bold text-white transition hover:bg-rose-600"
+                  >
+                    <RefreshCw className="h-3 w-3" /> Retry Connection
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -478,6 +495,8 @@ export default function App() {
                   disabled={
                     !authReady ||
                     anonymousAuthDisabled ||
+                    profileLoadFailed ||
+                    Boolean(authError) ||
                     !networkMetrics.isOnline ||
                     !mediaReady
                   }

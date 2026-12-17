@@ -20,6 +20,56 @@ type DataPacket =
   | { type: 'chat'; text: string }
   | { type: 'typing'; isTyping: boolean };
 
+const PROFILE_CACHE_KEY = 'gogu-profile-cache';
+
+function readCachedProfile(): ProfileRow | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PROFILE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ProfileRow;
+    if (parsed && typeof parsed.display_name === 'string' && typeof parsed.country_code === 'string') {
+      return parsed;
+    }
+  } catch {
+    // Ignore invalid cache
+  }
+  return null;
+}
+
+function writeCachedProfile(profile: ProfileRow | null) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (profile) {
+      window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(profile));
+    } else {
+      window.localStorage.removeItem(PROFILE_CACHE_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function formatConnectionError(err: unknown): string {
+  const raw =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'object' && err !== null && 'message' in err
+        ? String((err as { message: unknown }).message)
+        : String(err ?? '');
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('load failed') ||
+    lower.includes('err_cert') ||
+    lower.includes('fetch')
+  ) {
+    return 'Network connection blocked or unavailable — check your Wi-Fi / login portal and tap Retry.';
+  }
+  return raw || 'Connection error — please retry.';
+}
+
 function hasBothLiveTracks(stream: MediaStream | null): boolean {
   if (!stream) return false;
   const hasVideo = stream
@@ -36,8 +86,11 @@ export function useOmegleMatch() {
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [anonymousAuthDisabled, setAnonymousAuthDisabled] = useState(false);
-  const [profile, setProfile] = useState<ProfileRow | null>(null);
+  const [profile, setProfile] = useState<ProfileRow | null>(() =>
+    readCachedProfile()
+  );
   const [profileLoading, setProfileLoading] = useState(true);
+  const [profileLoadFailed, setProfileLoadFailed] = useState(false);
 
   const [phase, setPhase] = useState<SessionPhase>('idle');
   const [activeMatch, setActiveMatch] = useState<MatchRow | null>(null);
@@ -90,16 +143,31 @@ export function useOmegleMatch() {
 
   const loadProfile = useCallback(async (uid: string) => {
     setProfileLoading(true);
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('user_id', uid)
-      .maybeSingle();
+    setProfileLoadFailed(false);
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('user_id', uid)
+        .maybeSingle();
 
-    if (!error) {
-      setProfile((data as ProfileRow | null) ?? null);
+      if (error) {
+        setProfileLoadFailed(true);
+        setAuthError(formatConnectionError(error));
+        // Keep any cached profile instead of falsely prompting first-time setup
+        setProfile((prev) => prev ?? readCachedProfile());
+      } else {
+        const loaded = (data as ProfileRow | null) ?? null;
+        setProfile(loaded);
+        writeCachedProfile(loaded);
+      }
+    } catch (err) {
+      setProfileLoadFailed(true);
+      setAuthError(formatConnectionError(err));
+      setProfile((prev) => prev ?? readCachedProfile());
+    } finally {
+      setProfileLoading(false);
     }
-    setProfileLoading(false);
   }, []);
 
   const saveProfile = useCallback(
@@ -110,29 +178,37 @@ export function useOmegleMatch() {
       gender: GenderOption
     ): Promise<string | null> => {
       const uid = userIdRef.current;
-      if (!uid) return 'Session not ready yet. Please retry.';
+      if (!uid) return 'Connection not ready yet. Check your internet and retry.';
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .upsert(
-          {
-            user_id: uid,
-            display_name: displayName,
-            country_code: countryCode,
-            country_name: countryName,
-            gender,
-          },
-          { onConflict: 'user_id' }
-        )
-        .select('*')
-        .single();
+      try {
+        const { data, error } = await supabase
+          .from('profiles')
+          .upsert(
+            {
+              user_id: uid,
+              display_name: displayName,
+              country_code: countryCode,
+              country_name: countryName,
+              gender,
+            },
+            { onConflict: 'user_id' }
+          )
+          .select('*')
+          .single();
 
-      if (error) {
-        return error.message;
+        if (error) {
+          return formatConnectionError(error);
+        }
+
+        const saved = data as ProfileRow;
+        setProfile(saved);
+        writeCachedProfile(saved);
+        setProfileLoadFailed(false);
+        setAuthError(null);
+        return null;
+      } catch (err) {
+        return formatConnectionError(err);
       }
-
-      setProfile(data as ProfileRow);
-      return null;
     },
     []
   );
@@ -140,53 +216,70 @@ export function useOmegleMatch() {
   const ensureAuth = useCallback(async (): Promise<string | null> => {
     setAuthError(null);
     setAnonymousAuthDisabled(false);
+    setProfileLoadFailed(false);
 
-    const { data: sessionData, error: sessionErr } =
-      await supabase.auth.getSession();
-    if (sessionErr) {
-      setAuthError(sessionErr.message);
-      setAuthReady(true);
-      setProfileLoading(false);
-      return null;
-    }
+    try {
+      const { data: sessionData, error: sessionErr } =
+        await supabase.auth.getSession();
+      if (sessionErr) {
+        setAuthError(formatConnectionError(sessionErr));
+        setAuthReady(true);
+        setProfileLoading(false);
+        return null;
+      }
 
-    if (sessionData.session?.user?.id) {
-      const uid = sessionData.session.user.id;
+      if (sessionData.session?.user?.id) {
+        const uid = sessionData.session.user.id;
+        userIdRef.current = uid;
+        setUserId(uid);
+        setAuthReady(true);
+        await loadProfile(uid);
+        return uid;
+      }
+
+      const { data: anonData, error: anonErr } =
+        await supabase.auth.signInAnonymously();
+      if (anonErr) {
+        const msg = anonErr.message.toLowerCase();
+        if (msg.includes('anonymous') && msg.includes('disabled')) {
+          setAnonymousAuthDisabled(true);
+          setAuthError(anonErr.message);
+        } else {
+          setAuthError(formatConnectionError(anonErr));
+        }
+        setAuthReady(true);
+        setProfileLoading(false);
+        return null;
+      }
+
+      const uid = anonData.user?.id ?? null;
       userIdRef.current = uid;
       setUserId(uid);
       setAuthReady(true);
-      await loadProfile(uid);
-      return uid;
-    }
-
-    const { data: anonData, error: anonErr } =
-      await supabase.auth.signInAnonymously();
-    if (anonErr) {
-      const msg = anonErr.message.toLowerCase();
-      if (msg.includes('anonymous') && msg.includes('disabled')) {
-        setAnonymousAuthDisabled(true);
+      if (uid) {
+        await loadProfile(uid);
+      } else {
+        setProfileLoading(false);
       }
-      setAuthError(anonErr.message);
+      return uid;
+    } catch (err) {
+      setAuthError(formatConnectionError(err));
       setAuthReady(true);
       setProfileLoading(false);
       return null;
     }
-
-    const uid = anonData.user?.id ?? null;
-    userIdRef.current = uid;
-    setUserId(uid);
-    setAuthReady(true);
-    if (uid) {
-      await loadProfile(uid);
-    } else {
-      setProfileLoading(false);
-    }
-    return uid;
   }, [loadProfile]);
 
   useEffect(() => {
     void ensureAuth();
-  }, [ensureAuth]);
+    const handleOnline = () => {
+      if (!userIdRef.current || profileLoadFailed || authError) {
+        void ensureAuth();
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [authError, ensureAuth, profileLoadFailed]);
 
   const ensureLocalMedia = useCallback(async (): Promise<MediaStream | null> => {
     if (localStreamRef.current && hasBothLiveTracks(localStreamRef.current)) {
@@ -751,7 +844,7 @@ export function useOmegleMatch() {
       });
 
       if (error) {
-        setMatchError(error.message);
+        setMatchError(formatConnectionError(error));
         setPhase('idle');
         setConnectionInfo('Idle');
         cleanupChannels();
@@ -877,6 +970,7 @@ export function useOmegleMatch() {
     retryAuth: ensureAuth,
     profile,
     profileLoading,
+    profileLoadFailed,
     saveProfile,
     strangerProfile,
     getPeerConnection,
