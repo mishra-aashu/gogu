@@ -158,16 +158,16 @@ export default function App() {
 
       {/* Compact Top Navigation */}
       <header className="relative z-40 flex w-full shrink-0 items-center justify-between gap-2 px-3 py-2 sm:px-5 lg:px-7">
-        <div className="flex items-center gap-2.5">
-          <div className="bg-prism-gradient flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-lg shadow-cyan-500/20">
-            <BrandMark className="h-5 w-5" />
+        <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+          <div className="bg-prism-gradient flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white shadow-lg shadow-cyan-500/20 sm:h-9 sm:w-9">
+            <BrandMark className="h-4 w-4 sm:h-5 sm:w-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="font-display text-base font-extrabold tracking-tight text-slate-900 sm:text-lg dark:text-white">
                 gogu
               </span>
-              <span className="text-prism-gradient font-mono-tech text-[10px] font-semibold uppercase tracking-widest">
+              <span className="text-prism-gradient font-mono-tech hidden text-[10px] font-semibold uppercase tracking-widest min-[400px]:inline">
                 Live
               </span>
             </div>
@@ -177,18 +177,20 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-2.5">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           {profile && (
             <button
               type="button"
               disabled={isBusy}
               onClick={() => setIsProfileEditorOpen(true)}
               title="Edit your name, gender, and country"
-              className="inline-flex h-10 items-center gap-2 rounded-2xl border border-slate-900/10 bg-white/85 px-3.5 text-sm font-semibold text-slate-800 shadow-sm backdrop-blur-xl transition hover:bg-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 sm:h-11 sm:px-4 dark:border-white/12 dark:bg-slate-900/80 dark:text-slate-100 dark:hover:bg-slate-800"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-900/10 bg-white/85 px-2.5 text-xs font-semibold text-slate-800 shadow-sm backdrop-blur-xl transition hover:bg-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 sm:h-11 sm:gap-2 sm:rounded-2xl sm:px-4 sm:text-sm dark:border-white/12 dark:bg-slate-900/80 dark:text-slate-100 dark:hover:bg-slate-800"
             >
               <CountryFlag code={profile.country_code} />
-              <span className="max-w-[110px] truncate">{profile.display_name}</span>
-              <PencilLine className="h-4 w-4 text-slate-400" />
+              <span className="max-w-[70px] truncate sm:max-w-[120px]">
+                {profile.display_name}
+              </span>
+              <PencilLine className="hidden h-4 w-4 text-slate-400 sm:block" />
             </button>
           )}
 
@@ -203,12 +205,12 @@ export default function App() {
             type="button"
             onClick={toggleTheme}
             aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-900/10 bg-white/85 text-slate-700 shadow-sm backdrop-blur-xl transition hover:bg-white active:scale-95 sm:h-11 sm:w-11 dark:border-white/12 dark:bg-slate-900/80 dark:text-amber-300 dark:hover:bg-slate-800"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-white/85 text-slate-700 shadow-sm backdrop-blur-xl transition hover:bg-white active:scale-95 sm:h-11 sm:w-11 sm:rounded-2xl dark:border-white/12 dark:bg-slate-900/80 dark:text-amber-300 dark:hover:bg-slate-800"
           >
             {theme === 'dark' ? (
-              <Sun className="h-[18px] w-[18px]" />
+              <Sun className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px]" />
             ) : (
-              <Moon className="h-[18px] w-[18px]" />
+              <Moon className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px]" />
             )}
           </button>
         </div>
@@ -303,7 +305,7 @@ export default function App() {
       {/* Main Content: Full-Width Side-by-Side Videos + Optional Toggleable Chat */}
       <main className="relative z-10 flex min-h-0 w-full flex-1 items-center gap-3 overflow-hidden px-3 pb-2 sm:px-5 lg:px-7">
         {/* Side-by-Side Equal Video Stage */}
-        <section className="grid h-full min-h-0 flex-1 grid-cols-1 place-items-center gap-3 md:grid-cols-2">
+        <section className="grid h-full min-h-0 flex-1 grid-cols-1 grid-rows-2 place-items-center gap-2.5 sm:gap-3 md:grid-cols-2 md:grid-rows-1">
           <VideoTile
             stream={remoteStream}
             countryCode={strangerProfile?.countryCode}
@@ -358,7 +360,7 @@ export default function App() {
 
         {/* Toggleable Live Chat Drawer (Closed by default; opens on click) */}
         {isChatOpen && (
-          <div className="fixed inset-x-3 top-16 bottom-20 z-30 lg:static lg:inset-auto lg:h-full lg:w-[340px] xl:w-[380px] lg:shrink-0">
+          <div className="absolute inset-x-3 top-0 bottom-2 z-30 sm:inset-x-5 lg:static lg:inset-auto lg:h-full lg:w-[340px] xl:w-[380px] lg:shrink-0">
             <ChatPanel
               phase={phase}
               messages={messages}
@@ -385,22 +387,22 @@ export default function App() {
       )}
 
       {/* Always-Visible Centered Tactile Bottom Control Dock */}
-      <footer className="relative z-20 flex w-full shrink-0 justify-center px-3 pb-3 sm:px-5 lg:px-7">
-        <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-3xl border border-slate-900/12 bg-white/85 px-3.5 py-2.5 shadow-xl shadow-slate-900/8 backdrop-blur-2xl sm:gap-3 sm:px-5 sm:py-3 dark:border-white/12 dark:bg-slate-900/80 dark:shadow-black/50">
+      <footer className="relative z-20 flex w-full shrink-0 justify-center px-2.5 pb-2.5 sm:px-5 sm:pb-3 lg:px-7">
+        <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-slate-900/12 bg-white/85 px-2 py-2 shadow-xl shadow-slate-900/8 backdrop-blur-2xl sm:gap-3 sm:rounded-3xl sm:px-5 sm:py-3 dark:border-white/12 dark:bg-slate-900/80 dark:shadow-black/50">
           {/* Interests Drawer Button */}
           <button
             type="button"
             onClick={() => setShowInterests((v) => !v)}
-            className={`inline-flex h-11 items-center gap-2 rounded-2xl border px-4 text-sm font-semibold transition active:scale-95 sm:h-12 sm:px-5 ${
+            className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-xs font-semibold transition active:scale-95 sm:h-12 sm:gap-2 sm:rounded-2xl sm:px-5 sm:text-sm ${
               showInterests || interests.length > 0
                 ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-700 dark:text-cyan-200'
                 : 'border-slate-900/10 bg-slate-100/90 text-slate-800 hover:bg-slate-200 dark:border-white/10 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700'
             }`}
           >
-            <Tags className="h-[18px] w-[18px]" />
+            <Tags className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
             <span>Interests</span>
             {interests.length > 0 && (
-              <span className="rounded-full bg-cyan-500 px-2 py-0.5 text-[11px] font-bold text-white">
+              <span className="rounded-full bg-cyan-500 px-1.5 py-0.5 text-[10px] font-bold text-white sm:px-2 sm:text-[11px]">
                 {interests.length}
               </span>
             )}
@@ -410,21 +412,24 @@ export default function App() {
           <button
             type="button"
             onClick={toggleChat}
-            className={`relative inline-flex h-11 items-center gap-2 rounded-2xl border px-4 text-sm font-semibold transition active:scale-95 sm:h-12 sm:px-5 ${
+            className={`relative inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-xs font-semibold transition active:scale-95 sm:h-12 sm:gap-2 sm:rounded-2xl sm:px-5 sm:text-sm ${
               isChatOpen
                 ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200'
                 : 'border-slate-900/10 bg-slate-100/90 text-slate-800 hover:bg-slate-200 dark:border-white/10 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700'
             }`}
           >
-            <MessageCircle className="h-[18px] w-[18px]" />
-            <span>{isChatOpen ? 'Hide Chat' : 'Chat'}</span>
+            <MessageCircle className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+            <span className="sm:hidden">{isChatOpen ? 'Hide' : 'Chat'}</span>
+            <span className="hidden sm:inline">
+              {isChatOpen ? 'Hide Chat' : 'Chat'}
+            </span>
             {!isChatOpen && unreadCount > 0 && (
-              <span className="bg-prism-gradient inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold text-white">
+              <span className="bg-prism-gradient inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white sm:h-5 sm:min-w-5 sm:px-1.5 sm:text-[11px]">
                 {unreadCount}
               </span>
             )}
             {!isChatOpen && strangerTyping && (
-              <span className="h-2.5 w-2.5 animate-ping rounded-full bg-cyan-400" />
+              <span className="h-2 w-2 animate-ping rounded-full bg-cyan-400 sm:h-2.5 sm:w-2.5" />
             )}
           </button>
 
@@ -432,10 +437,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => void stopAll()}
-              className="inline-flex h-11 items-center gap-2 rounded-2xl border border-rose-500/25 bg-rose-500/10 px-5 text-sm font-bold text-rose-600 transition hover:bg-rose-500/20 active:scale-95 sm:h-12 dark:text-rose-300"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 text-xs font-bold text-rose-600 transition hover:bg-rose-500/20 active:scale-95 sm:h-12 sm:gap-2 sm:rounded-2xl sm:px-5 sm:text-sm dark:text-rose-300"
             >
-              <Square className="h-4 w-4 fill-current" />
-              Stop
+              <Square className="h-3.5 w-3.5 fill-current sm:h-4 sm:w-4" />
+              <span>Stop</span>
             </button>
           )}
 
@@ -449,23 +454,27 @@ export default function App() {
               phase === 'searching'
             }
             onClick={handlePrimaryAction}
-            className="bg-prism-gradient bg-prism-gradient-hover inline-flex h-11 items-center gap-2.5 rounded-2xl px-6 text-sm font-bold text-white shadow-lg shadow-cyan-500/25 transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-12 sm:px-8 sm:text-base"
+            className="bg-prism-gradient bg-prism-gradient-hover inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-xs font-bold text-white shadow-lg shadow-cyan-500/25 transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-12 sm:gap-2.5 sm:rounded-2xl sm:px-8 sm:text-base"
           >
             {phase === 'idle' && (
               <>
-                <Play className="h-[18px] w-[18px] fill-current" /> Start Matching
+                <Play className="h-4 w-4 fill-current sm:h-[18px] sm:w-[18px]" />
+                <span>Start Matching</span>
               </>
             )}
             {phase === 'searching' && (
               <>
-                <RefreshCw className="h-[18px] w-[18px] animate-spin" /> Searching...
+                <RefreshCw className="h-4 w-4 animate-spin sm:h-[18px] sm:w-[18px]" />
+                <span>Searching...</span>
               </>
             )}
             {(phase === 'connecting' ||
               phase === 'connected' ||
               phase === 'ended') && (
               <>
-                <SkipForward className="h-[18px] w-[18px]" /> Next Stranger
+                <SkipForward className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+                <span className="sm:hidden">Next</span>
+                <span className="hidden sm:inline">Next Stranger</span>
                 <kbd className="font-mono-tech ml-1 hidden rounded-md bg-black/25 px-2 py-0.5 text-[11px] font-semibold sm:inline-block">
                   Esc
                 </kbd>

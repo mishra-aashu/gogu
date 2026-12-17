@@ -403,7 +403,7 @@ export function StrangerIdleShowcase() {
   }, []);
 
   return (
-    <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden p-5 text-center select-none sm:p-8">
+    <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden p-3 text-center select-none sm:p-8">
       {/* Ambient radial glows */}
       <div
         className="pointer-events-none absolute top-1/2 left-1/2 h-80 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full blur-[95px] transition-all duration-700 ease-out sm:h-[420px] sm:w-[420px]"
@@ -417,28 +417,28 @@ export function StrangerIdleShowcase() {
       {/* Main Showcase Content */}
       <div className="relative z-10 flex w-full max-w-md flex-col items-center">
         {/* Custom Animated SVG Graph Badge */}
-        <div className="animate-float relative mb-6 flex items-center justify-center sm:mb-8">
+        <div className="animate-float relative mb-3.5 flex items-center justify-center sm:mb-8">
           <div
-            className="animate-ripple absolute h-20 w-20 rounded-[24px] border sm:h-24 sm:w-24 sm:rounded-[28px]"
+            className="animate-ripple absolute h-14 w-14 rounded-[18px] border sm:h-24 sm:w-24 sm:rounded-[28px]"
             style={{ borderColor: current.glowColor }}
           />
           <div
-            className="animate-ripple-delayed absolute h-20 w-20 rounded-[24px] border sm:h-24 sm:w-24 sm:rounded-[28px]"
+            className="animate-ripple-delayed absolute h-14 w-14 rounded-[18px] border sm:h-24 sm:w-24 sm:rounded-[28px]"
             style={{ borderColor: current.secondaryGlow }}
           />
 
           <div
-            className={`relative h-20 w-20 overflow-hidden rounded-[24px] bg-gradient-to-br sm:h-24 sm:w-24 sm:rounded-[28px] ${current.gradient} p-[1.5px] shadow-2xl transition-all duration-500 ease-out`}
+            className={`relative h-14 w-14 overflow-hidden rounded-[18px] bg-gradient-to-br sm:h-24 sm:w-24 sm:rounded-[28px] ${current.gradient} p-[1.5px] shadow-2xl transition-all duration-500 ease-out`}
             style={{
               boxShadow: `0 18px 42px -10px ${current.glowColor}, 0 0 26px -6px ${current.secondaryGlow}`,
             }}
           >
             <div className="animate-shimmer pointer-events-none absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/30 to-transparent" />
 
-            <div className="relative z-10 flex h-full w-full items-center justify-center rounded-[22.5px] bg-slate-900/45 backdrop-blur-md sm:rounded-[26.5px] dark:bg-[#0c1a27]/50">
+            <div className="relative z-10 flex h-full w-full items-center justify-center rounded-[16.5px] bg-slate-900/45 backdrop-blur-md sm:rounded-[26.5px] dark:bg-[#0c1a27]/50">
               <div
                 key={current.id}
-                className={`h-12 w-12 text-white transition-all duration-150 ease-out sm:h-14 sm:w-14 ${
+                className={`h-8 w-8 text-white transition-all duration-150 ease-out sm:h-14 sm:w-14 ${
                   isTransitioning
                     ? 'scale-90 opacity-0'
                     : 'scale-100 opacity-100'
@@ -452,13 +452,13 @@ export function StrangerIdleShowcase() {
 
         {/* Animated Heading */}
         <div
-          className={`flex min-h-[44px] flex-col items-center transition-all duration-150 ease-out sm:min-h-[52px] ${
+          className={`flex min-h-[28px] flex-col items-center transition-all duration-150 ease-out sm:min-h-[52px] ${
             isTransitioning
               ? 'translate-y-1.5 opacity-0'
               : 'translate-y-0 opacity-100'
           }`}
         >
-          <h3 className="font-display text-2xl leading-tight font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
+          <h3 className="font-display text-lg leading-tight font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
             {current.title}
           </h3>
         </div>

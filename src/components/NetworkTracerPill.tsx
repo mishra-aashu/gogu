@@ -115,7 +115,7 @@ export function NetworkTracerPill({
         type="button"
         onClick={() => setOpen((o) => !o)}
         title="Inspect live network speed & quality"
-        className={`inline-flex h-10 items-center gap-2 rounded-2xl border px-3.5 text-sm font-semibold shadow-sm backdrop-blur-xl transition hover:brightness-105 active:scale-95 sm:h-11 sm:px-4 ${qualityStyles}`}
+        className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border text-xs font-semibold shadow-sm backdrop-blur-xl transition hover:brightness-105 active:scale-95 sm:h-11 sm:w-auto sm:gap-2 sm:rounded-2xl sm:px-4 sm:text-sm ${qualityStyles}`}
       >
         <SignalMeterIcon quality={metrics.quality} />
         <span className="font-mono-tech hidden text-xs font-semibold sm:inline">
@@ -127,7 +127,7 @@ export function NetworkTracerPill({
       </button>
 
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-72 overflow-hidden rounded-2xl border border-slate-900/12 bg-white p-4 shadow-2xl shadow-slate-950/20 ring-1 ring-black/5 dark:border-white/15 dark:bg-[#0d1322] dark:shadow-black/80 dark:ring-white/10">
+        <div className="absolute right-0 z-50 mt-2 w-[min(18rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-slate-900/12 bg-white p-4 shadow-2xl shadow-slate-950/20 ring-1 ring-black/5 dark:border-white/15 dark:bg-[#0d1322] dark:shadow-black/80 dark:ring-white/10">
           <div className="flex items-center justify-between">
             <div>
               <p className="font-display text-sm font-bold text-slate-900 dark:text-white">

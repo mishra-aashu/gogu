@@ -65,7 +65,7 @@ export function ChatPanel({
   };
 
   return (
-    <aside className="flex h-full min-h-[320px] flex-col overflow-hidden rounded-3xl border border-slate-900/10 bg-white/75 shadow-xl shadow-slate-900/5 backdrop-blur-2xl transition-colors dark:border-white/10 dark:bg-slate-900/65 dark:shadow-black/40">
+    <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-3xl border border-slate-900/12 bg-white/95 shadow-2xl shadow-slate-900/10 backdrop-blur-2xl transition-colors dark:border-white/12 dark:bg-slate-900/95 dark:shadow-black/60">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-slate-900/8 px-4 py-3 dark:border-white/10">
         <div>
